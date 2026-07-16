@@ -6,7 +6,7 @@
 
 | 项目 | 许可证与活跃度 | 优点 | 不采用为整体底座的原因 | 复用策略 |
 | --- | --- | --- | --- | --- |
-| [QwenLM/Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) | Apache-2.0；官方仓库，提交 `022e286` | 官方 0.6B/1.7B、预设声音、VoiceDesign、3 秒克隆；Python API 清晰 | 只提供模型与演示，不含有声书任务、恢复、EPUB、M4B | 直接使用并锁定官方提交；自建薄适配层 |
+| [QwenLM/Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) | Apache-2.0；评估提交 `022e286`，部署锁定官方 PyPI `qwen-tts==0.1.1` wheel | 官方 0.6B/1.7B、预设声音、VoiceDesign、3 秒克隆；Python API 清晰 | 只提供模型与演示，不含有声书任务、恢复、EPUB、M4B | 使用官方发布 wheel 并锁定版本；自建薄适配层 |
 | [zeropointnine/tts-audiobook-tool](https://github.com/zeropointnine/tts-audiobook-tool) | MIT；2026-07-15 仍有提交，提交 `2c49c9e` | Qwen3-TTS 支持成熟；语义分段、ASR 校验、重试、静音、EBU R128、M4B 模块完善，测试覆盖较好 | 以控制台和项目文件为中心；多模型依赖和状态耦合较重；没有所需持久 Web 任务层 | 吸收其边界与算法经验；在本项目中以独立、可测模块重写。若后续直接移植代码，保留 MIT 版权声明 |
 | [DrewThomasson/ebook2audiobook](https://github.com/DrewThomasson/ebook2audiobook) | Apache-2.0；2026-07-16 仍有提交，提交 `79cb03e` | 格式覆盖、元数据、章节和 Docker 经验丰富；社区大 | `lib/core.py` 约 3900 行，Gradio、会话内存、多模型和转换流程高度耦合；重启恢复与片段级状态不符合要求 | 不复制核心代码；参考兼容性测试与元数据字段 |
 | [sharadcodes/awaaz](https://github.com/sharadcodes/awaaz) | MIT；版本 1.0.2，提交 `af6a5d5` | API/worker 分离、WAV 检查点、worker 启动恢复、持久队列思路清晰 | 项目很新；默认 PostgreSQL、外部 REST TTS 和 MP3 输出；分段只覆盖基础英文标点 | 复用状态机和“原子片段检查点”设计思想，在 SQLite 单机架构中重写 |
@@ -30,4 +30,3 @@ RTX 2080 Ti 是 Turing（SM 7.5）：使用 FP16 和 PyTorch SDPA。FlashAttenti
 ## 范围控制
 
 首版不实现账户、支付、云 API、实时流式播放、同步高亮、在线书店、DRM、Kafka、Redis、Celery 或 Kubernetes。优先保证本地音质、检查点恢复、安全上传、单机吞吐和运维简单。
-

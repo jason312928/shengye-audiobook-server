@@ -21,7 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 tts = [
-  "qwen-tts @ git+https://github.com/QwenLM/Qwen3-TTS.git@022e286b98fbec7e1e916cb940cdf532cd9f488e",
+  "qwen-tts==0.1.1",
   "nvidia-ml-py==13.580.82",
 ]
 quality = [
