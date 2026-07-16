@@ -391,8 +391,12 @@ class Database:
                 (text, input_hash, utc_now(), segment_id),
             )
             connection.execute(
-                "UPDATE jobs SET status='queued',error=NULL,finished_at=NULL,updated_at=? WHERE id=?",
-                (utc_now(), row["job_id"]),
+                """UPDATE jobs SET status='queued',error=NULL,finished_at=NULL,updated_at=?,
+                generated_duration_seconds=(SELECT COALESCE(SUM(duration_seconds),0) FROM segments
+                    WHERE job_id=? AND status IN ('completed','accepted')),
+                generation_seconds=(SELECT COALESCE(SUM(generation_seconds),0) FROM segments
+                    WHERE job_id=? AND status IN ('completed','accepted')) WHERE id=?""",
+                (utc_now(), row["job_id"], row["job_id"], row["job_id"]),
             )
             return str(row["job_id"])
 
@@ -410,8 +414,12 @@ class Database:
                 (utc_now(), segment_id),
             )
             connection.execute(
-                "UPDATE jobs SET status='queued',error=NULL,finished_at=NULL,updated_at=? WHERE id=?",
-                (utc_now(), row["job_id"]),
+                """UPDATE jobs SET status='queued',error=NULL,finished_at=NULL,updated_at=?,
+                generated_duration_seconds=(SELECT COALESCE(SUM(duration_seconds),0) FROM segments
+                    WHERE job_id=? AND status IN ('completed','accepted')),
+                generation_seconds=(SELECT COALESCE(SUM(generation_seconds),0) FROM segments
+                    WHERE job_id=? AND status IN ('completed','accepted')) WHERE id=?""",
+                (utc_now(), row["job_id"], row["job_id"], row["job_id"]),
             )
             return str(row["job_id"])
 
@@ -553,7 +561,18 @@ class Database:
                 (row["job_id"], row["job_id"], utc_now(), row["job_id"]),
             )
 
-    def fail_segment(self, segment_id: str, error: str, *, retry: bool) -> None:
+    def fail_segment(
+        self,
+        segment_id: str,
+        error: str,
+        *,
+        retry: bool,
+        audio_path: Path | None = None,
+        generation_seconds: float | None = None,
+        validation: dict[str, Any] | None = None,
+        asr_text: str | None = None,
+        similarity: float | None = None,
+    ) -> None:
         with self.transaction() as connection:
             row = connection.execute(
                 "SELECT s.job_id,s.attempts,j.options_json FROM segments s JOIN jobs j ON j.id=s.job_id WHERE s.id=?",
@@ -562,9 +581,29 @@ class Database:
             if row is None:
                 raise KeyError(segment_id)
             status = SegmentStatus.PENDING if retry else SegmentStatus.NEEDS_REVIEW
+            updates = ["status=?", "error=?", "updated_at=?"]
+            values: list[Any] = [status, error[:2000], utc_now()]
+            if audio_path is not None:
+                updates.append("audio_path=?")
+                values.append(str(audio_path))
+            if generation_seconds is not None:
+                updates.append("generation_seconds=?")
+                values.append(generation_seconds)
+            if validation is not None:
+                updates.extend(["validation_json=?", "duration_seconds=?"])
+                values.extend(
+                    [json.dumps(validation, ensure_ascii=False), validation["duration_seconds"]]
+                )
+            if asr_text is not None:
+                updates.append("asr_text=?")
+                values.append(asr_text)
+            if similarity is not None:
+                updates.append("similarity=?")
+                values.append(similarity)
+            values.append(segment_id)
             connection.execute(
-                "UPDATE segments SET status=?,error=?,updated_at=? WHERE id=?",
-                (status, error[:2000], utc_now(), segment_id),
+                f"UPDATE segments SET {','.join(updates)} WHERE id=?",
+                values,
             )
             if not retry:
                 connection.execute(

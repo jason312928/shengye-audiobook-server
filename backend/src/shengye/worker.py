@@ -7,12 +7,18 @@ import signal
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 from shengye.audio import assemble_job
 from shengye.config import Settings, get_settings
 from shengye.db import Database
 from shengye.domain import GenerationOptions, JobStatus, QualityMode, SegmentStatus
-from shengye.quality import ASRValidator, normalized_similarity, validate_audio
+from shengye.quality import (
+    ASRValidator,
+    AudioValidationError,
+    normalized_similarity,
+    validate_audio,
+)
 from shengye.tts.base import TTSAdapter
 from shengye.tts.qwen import QwenTTSAdapter
 
@@ -117,13 +123,15 @@ class Worker:
             )
             return
         voice = self.database.get_voice(options.voice_id) if options.voice_id else None
+        generation_seconds: float | None = None
+        validation: dict[str, Any] | None = None
+        asr_text: str | None = None
+        similarity: float | None = None
         try:
             _, generation_seconds = self.tts.synthesize(
                 str(item["model_text"]), target, options, voice
             )
             validation = validate_audio(target, str(item["model_text"]))
-            asr_text: str | None = None
-            similarity: float | None = None
             should_asr = options.quality == QualityMode.HIGH or (
                 options.quality == QualityMode.STANDARD and global_position % 10 == 0
             )
@@ -133,7 +141,7 @@ class Worker:
                     similarity = normalized_similarity(str(item["model_text"]), asr_text)
                     validation["asr_similarity"] = similarity
                     if similarity < 0.72:
-                        raise ValueError(f"ASR 相似度过低：{similarity:.3f}")
+                        raise AudioValidationError(f"ASR 相似度过低：{similarity:.3f}")
                 except ImportError:
                     validation["asr_skipped"] = "faster-whisper 未安装"
             validation_path = (
@@ -163,8 +171,19 @@ class Worker:
         except Exception as exc:
             current = self.database.get_segment(segment_id)
             attempts = int(current["attempts"]) if current else self.settings.max_retries + 1
-            retry = attempts <= self.settings.max_retries
-            self.database.fail_segment(segment_id, str(exc), retry=retry)
+            retry = attempts <= self.settings.max_retries and not isinstance(
+                exc, AudioValidationError
+            )
+            self.database.fail_segment(
+                segment_id,
+                str(exc),
+                retry=retry,
+                audio_path=target if target.is_file() else None,
+                generation_seconds=generation_seconds,
+                validation=validation,
+                asr_text=asr_text,
+                similarity=similarity,
+            )
             self.database.event(
                 job_id,
                 f"片段 {item['global_position']} 失败：{exc}",
