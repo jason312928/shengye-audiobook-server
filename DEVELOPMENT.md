@@ -7,10 +7,11 @@
 ```bash
 python3.12 -m venv .venv
 . .venv/bin/activate
-pip install -e . pytest pytest-asyncio httpx ruff mypy
+pip install -e . pytest pytest-asyncio httpx ruff mypy pip-audit
 pytest -q
 ruff check backend
 mypy backend/src
+pip-audit --skip-editable
 uvicorn shengye.api:app --reload --port 8787
 ```
 
@@ -25,6 +26,7 @@ pnpm install --frozen-lockfile
 pnpm run dev
 pnpm run build
 pnpm run lint
+pnpm audit --prod
 ```
 
 Vite 将 `/api` 代理到 `127.0.0.1:8787`。
@@ -40,6 +42,8 @@ Vite 将 `/api` 代理到 `127.0.0.1:8787`。
 
 音频集成测试必须在服务器 FFmpeg 版本上运行，并使用 `ffprobe -show_streams -show_format -show_chapters` 验证。
 
+当前基线为 18 项后端测试；前端必须同时通过 ESLint、TypeScript 构建和生产依赖审计。升级 Web 框架、multipart 解析器或 Qwen 依赖后，还必须在服务器重新执行一次真实 multipart 上传和容器内 `pip check`。
+
 ## 添加模型适配器
 
 在 `backend/src/shengye/tts/` 实现 `TTSAdapter`：
@@ -54,4 +58,3 @@ Vite 将 `/api` 代理到 `127.0.0.1:8787`。
 ## 代码结构原则
 
 API 路由只做验证和协议映射；解析、分段、推理、质量、音频和数据库互不混写。所有公共 Python 接口使用类型标注；前端启用 TypeScript strict，避免 `any`。较大的依赖或重构必须有可复现的前后测试证据。
-

@@ -46,8 +46,8 @@ def _concat_file(paths: list[Path], destination: Path) -> None:
             "0",
             "-i",
             str(manifest),
-            "-c",
-            "copy",
+            "-c:a",
+            "flac",
             str(destination),
         ]
     )

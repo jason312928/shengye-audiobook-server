@@ -1,6 +1,6 @@
 # 声页
 
-声页是面向个人 Linux 服务器的本地有声书生成系统。通过局域网页面上传 TXT 或 EPUB，选择 Qwen3‑TTS 官方声音或本地克隆声音；任务在后台持久运行，完成后下载带元数据和章节的 M4A/M4B。
+声页是面向个人 Linux 服务器的本地有声书生成系统。通过局域网页面上传 TXT 或 EPUB，可选 Qwen3‑TTS 官方预设、自然语言声音设计或本地克隆声音；任务在后台持久运行，完成后下载带元数据和章节的 M4A/M4B。
 
 ## 功能
 
@@ -29,14 +29,26 @@ Turing GPU 默认使用 FP16 + PyTorch SDPA，不启用不适配该架构的 Fla
 
 ```bash
 cd /data/projects/audiobook-server
-cp .env.example .env
+cp ops/server-china.env.example .env
 docker compose build
 docker compose up -d
 ```
 
 局域网访问：`http://192.168.31.118:8787`。
 
-首次任务会下载 Qwen3‑TTS 模型到 `/data/models`。中国大陆网络可事先用 ModelScope 下载到该目录，或设置 Hugging Face/ModelScope 的镜像环境变量。下载完成后，实际生成不依赖云端 API。
+中国大陆服务器推荐从阿里 ModelScope 预下载三个官方模型。先构建镜像，再执行：
+
+```bash
+for model in CustomVoice Base VoiceDesign; do
+  docker run --rm --user root \
+    -v /data/models:/data/models \
+    -v "$PWD/scripts/download_model_modelscope.sh:/download.sh:ro" \
+    --entrypoint bash shengye-audiobook:0.1.0 \
+    /download.sh "Qwen/Qwen3-TTS-12Hz-1.7B-${model}" "Qwen3-TTS-12Hz-1.7B-${model}"
+done
+```
+
+示例环境已配置南京大学 PyPI/PyTorch、DaoCloud Docker 与 `hf-mirror.com` 镜像；模型下载完成后，实际生成不依赖云端 API。生产环境固定使用官方 `qwen-tts==0.1.1`，三种能力分别路由到 CustomVoice、Base 和 VoiceDesign，不能互相替代。
 
 常用运维：
 
@@ -56,7 +68,7 @@ docker compose up -d
 - `SHENGYE_MAX_UPLOAD_MB`：上传限制。
 - `SHENGYE_DEFAULT_QUALITY`：`fast`、`standard` 或 `high`。
 - `SHENGYE_MAX_RETRIES`：片段自动重试次数。
-- `SHENGYE_TTS_MODEL_PRESET` / `SHENGYE_TTS_MODEL_CLONE`：官方模型标识。
+- `SHENGYE_TTS_MODEL_PRESET` / `SHENGYE_TTS_MODEL_CLONE` / `SHENGYE_TTS_MODEL_DESIGN`：三个官方模型路径或标识。
 - `SHENGYE_TTS_DEVICE` / `SHENGYE_TTS_DTYPE` / `SHENGYE_TTS_ATTENTION`：设备和推理精度。
 - `SHENGYE_AAC_BITRATE`、`SHENGYE_LOUDNESS_LUFS`、`SHENGYE_TRUE_PEAK_DB`：最终音频参数。
 
@@ -81,6 +93,30 @@ docker compose up -d
 ```
 
 模型在 `/data/models`，与应用数据分开备份。
+
+Docker 29 启用 containerd 镜像存储时，仅设置 Docker `data-root` 不会移动 `/var/lib/containerd`。新服务器应在首次构建前安装仓库中的配置；已有镜像的服务器必须先停机并迁移数据，不能直接切换空目录：
+
+```bash
+sudo install -d -m 0755 /data/containers/containerd
+sudo install -m 0644 ops/containerd/config.toml /etc/containerd/config.toml
+sudo systemctl restart containerd docker
+```
+
+本机已将 Docker/containerd 数据放在 `/data`，并用 `docker builder prune --keep-storage 20GB` 控制构建缓存。
+
+## 上线验收记录
+
+2026-07-16 在目标服务器完成以下真实验收：
+
+- CustomVoice 两章任务：36.96 秒音频，M4A/M4B、章节、元数据、AAC-LC、24 kHz 单声道均通过 ffprobe；成品为 -18.0 LUFS、-2.0 dBFS true peak。
+- 规范双章 EPUB 在生产接口解析为 2 章/4 片段，真实推理生成 15.28 秒 M4A/M4B，两个章节时间均通过 ffprobe。
+- worker 在第二片段推理时被强制终止，重启后从 1/3 检查点自动恢复并完成，没有残留 partial 文件。
+- Base 模型用 17.52 秒参考音频完成真实声音克隆。
+- VoiceDesign 独立模型完成中文描述声音生成；网页已提供“描述声音”入口。
+- 高质量模式用本地 faster-whisper-small 全量回读，简繁归一化后相似度 0.90，无人工接受自动完成。
+- 安全升级后重新验证 multipart 上传、缓存命中、组装和下载；Python 与前端生产依赖审计均为 0 个已知漏洞。
+
+当前局域网入口为 `http://192.168.31.118:8787`；防火墙只允许 `192.168.31.0/24` 访问 SSH 和 8787。系统没有账号认证，不得直接暴露到互联网。
 
 ## 备份与恢复
 
@@ -123,4 +159,3 @@ docker compose down
 ## 许可证与第三方组件
 
 本项目代码使用 MIT 许可证。核心模型与代码来自 [QwenLM/Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)（Apache‑2.0）。设计与算法评估参考 `tts-audiobook-tool`（MIT）、`ebook2audiobook`（Apache‑2.0）和 `awaaz`（MIT）；当前未直接复制它们的源文件。详见 `TECHNICAL_EVALUATION.md`。
-
