@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from shengye.config import Settings
 from shengye.db import Database
 from shengye.domain import GenerationOptions
@@ -53,3 +54,18 @@ def test_voice_design_uses_dedicated_model(settings: Settings, database: Databas
     assert job is not None
     manifest = Path(job["work_dir"]) / "manifest.json"
     assert settings.tts_model_design in manifest.read_text(encoding="utf-8")
+
+
+def test_assembled_chapter_uses_container_duration(
+    settings: Settings, database: Database
+) -> None:
+    job_id = create_text_job(settings, database)
+    chapter_path = settings.jobs_dir / job_id / "chapters" / "0000.flac"
+    database.complete_chapters(
+        job_id,
+        [{"position": 0, "path": chapter_path, "duration_seconds": 12.34}],
+    )
+
+    job = database.get_job(job_id)
+    assert job is not None
+    assert job["chapters"][0]["duration_seconds"] == pytest.approx(12.34)

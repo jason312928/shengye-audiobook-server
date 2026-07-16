@@ -279,7 +279,8 @@ class Database:
                 for item in connection.execute(
                     """SELECT c.id,c.job_id,c.position,c.title,c.href,c.included,c.raw_path,
                     c.normalized_path,c.output_path,
-                    COALESCE(SUM(s.duration_seconds),0) duration_seconds,
+                    CASE WHEN c.output_path IS NOT NULL THEN c.duration_seconds
+                         ELSE COALESCE(SUM(s.duration_seconds),0) END duration_seconds,
                     COUNT(s.id) total_segments,
                     SUM(CASE WHEN s.status IN ('completed','accepted') THEN 1 ELSE 0 END) completed_segments,
                     CASE
