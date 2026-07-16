@@ -21,6 +21,7 @@ export interface GenerationOptions {
   voice_mode: "preset" | "clone" | "design";
   speaker: string;
   voice_id?: string;
+  voice_design?: string;
   language: string;
   quality: "fast" | "standard" | "high";
   output_formats: Array<"m4a" | "m4b">;

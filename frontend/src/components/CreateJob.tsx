@@ -7,6 +7,7 @@ const initialOptions: GenerationOptions = {
   voice_mode: "preset", speaker: "Vivian", language: "auto", quality: "standard", output_formats: ["m4a", "m4b"],
   bitrate: "96k", segment_target_chars: 220, segment_max_chars: 360, pause_sentence_ms: 260,
   pause_paragraph_ms: 620, pause_chapter_ms: 1200, seed: 42,
+  voice_design: "沉稳、温暖、清晰的成年女声，适合文学有声书叙述，语速自然，情绪克制",
 };
 
 export function CreateJob({ onCreated }: { onCreated: (id: string) => void }) {
@@ -21,9 +22,14 @@ export function CreateJob({ onCreated }: { onCreated: (id: string) => void }) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { void api.voices().then(setVoices).catch((reason: Error) => setError(reason.message)); }, []);
 
-  const activeVoice = useMemo(() => options.voice_mode === "preset"
-    ? voices?.presets.find((voice) => voice.id === options.speaker)?.description
-    : voices?.custom.find((voice) => voice.id === options.voice_id)?.name, [options, voices]);
+  const activeVoice = useMemo(() => {
+    if (options.voice_mode === "preset") return voices?.presets.find((voice) => voice.id === options.speaker)?.description;
+    if (options.voice_mode === "clone") return voices?.custom.find((voice) => voice.id === options.voice_id)?.name;
+    return options.voice_design || "用自然语言描述想要的声音";
+  }, [options, voices]);
+  const voiceSelectionReady = options.voice_mode === "preset"
+    || (options.voice_mode === "clone" && Boolean(options.voice_id))
+    || (options.voice_mode === "design" && Boolean(options.voice_design?.trim()));
 
   const selectFile = (next: File | undefined) => {
     if (!next) return;
@@ -58,10 +64,11 @@ export function CreateJob({ onCreated }: { onCreated: (id: string) => void }) {
           <div className="field-grid"><label>书名<input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="上传后自动填写" /></label><label>作者<input value={author} onChange={(event) => setAuthor(event.target.value)} placeholder="可选" /></label></div>
         </div>
 
-        <div className="form-section"><div className="section-heading"><span>朗读声音</span><small>{activeVoice || "选择官方预设或已保存的克隆声音"}</small></div>
-          <div className="segmented"><button className={options.voice_mode === "preset" ? "selected" : ""} onClick={() => setOptions({ ...options, voice_mode: "preset" })}>官方预设</button><button className={options.voice_mode === "clone" ? "selected" : ""} onClick={() => setOptions({ ...options, voice_mode: "clone" })}>我的声音</button></div>
+        <div className="form-section"><div className="section-heading"><span>朗读声音</span><small>{activeVoice || "选择官方预设、设计声音或已保存的克隆声音"}</small></div>
+          <div className="segmented"><button className={options.voice_mode === "preset" ? "selected" : ""} onClick={() => setOptions({ ...options, voice_mode: "preset" })}>官方预设</button><button className={options.voice_mode === "design" ? "selected" : ""} onClick={() => setOptions({ ...options, voice_mode: "design" })}>描述声音</button><button className={options.voice_mode === "clone" ? "selected" : ""} onClick={() => setOptions({ ...options, voice_mode: "clone" })}>我的声音</button></div>
           {options.voice_mode === "preset" ? <div className="voice-list">{voices?.presets.map((voice) => <button key={voice.id} className={options.speaker === voice.id ? "voice-row selected" : "voice-row"} onClick={() => setOptions({ ...options, speaker: voice.id })}><span className="voice-avatar">{voice.name.slice(0, 1)}</span><span><strong>{voice.name}</strong><small>{voice.description}</small></span><span className="language-code">{voice.native_language.toUpperCase()}</span></button>)}</div>
-          : <select value={options.voice_id || ""} onChange={(event) => setOptions({ ...options, voice_id: event.target.value })}><option value="">选择已保存声音</option>{voices?.custom.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}</option>)}</select>}
+          : options.voice_mode === "design" ? <label>声音描述<textarea rows={4} maxLength={500} value={options.voice_design || ""} onChange={(event) => setOptions({ ...options, voice_design: event.target.value })} placeholder="例如：沉稳温暖的成年女声，语速自然，适合文学叙述" /></label>
+          : <select aria-label="已保存声音" value={options.voice_id || ""} onChange={(event) => setOptions({ ...options, voice_id: event.target.value })}><option value="">选择已保存声音</option>{voices?.custom.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}</option>)}</select>}
         </div>
 
         <div className="form-section"><div className="section-heading"><span>生成设置</span></div>
@@ -71,10 +78,9 @@ export function CreateJob({ onCreated }: { onCreated: (id: string) => void }) {
           {advanced ? <div className="advanced-grid"><label>目标片段长度<input type="number" value={options.segment_target_chars} onChange={(event) => setOptions({ ...options, segment_target_chars: Number(event.target.value) })} /></label><label>最大片段长度<input type="number" value={options.segment_max_chars} onChange={(event) => setOptions({ ...options, segment_max_chars: Number(event.target.value) })} /></label><label>段落停顿（ms）<input type="number" value={options.pause_paragraph_ms} onChange={(event) => setOptions({ ...options, pause_paragraph_ms: Number(event.target.value) })} /></label><label>随机种子<input type="number" value={options.seed} onChange={(event) => setOptions({ ...options, seed: Number(event.target.value) })} /></label></div> : null}
         </div>
         {error ? <div className="inline-error"><Icon name="alert" size={18} />{error}</div> : null}
-        <button className="primary-button submit" disabled={submitting || !file || options.output_formats.length === 0} onClick={submit}>{submitting ? "正在解析…" : "开始生成"}<Icon name="chevron" size={17} /></button>
+        <button className="primary-button submit" disabled={submitting || !file || !voiceSelectionReady || options.output_formats.length === 0} onClick={submit}>{submitting ? "正在解析…" : "开始生成"}<Icon name="chevron" size={17} /></button>
       </section>
       <aside className="readiness-rail"><h2>任务说明</h2><div className="rail-row"><span>后台执行</span><strong>关闭网页后继续</strong></div><div className="rail-row"><span>断点恢复</span><strong>片段级检查点</strong></div><div className="rail-row"><span>中间音频</span><strong>无损 FLAC</strong></div><div className="rail-row"><span>最终输出</span><strong>M4A + M4B</strong></div><p>首次任务需要下载并加载 Qwen3‑TTS 模型，耗时会明显长于后续任务。</p></aside>
     </div>
   </div>;
 }
-
