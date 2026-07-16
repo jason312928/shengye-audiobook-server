@@ -13,6 +13,8 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_INDEX_URL=https://mirrors.nju.edu.cn/pypi/web/simple \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_RESUME_RETRIES=10 \
     HF_HOME=/data/models/huggingface \
     MODELSCOPE_CACHE=/data/models/modelscope \
     PATH=/opt/venv/bin:$PATH
@@ -29,8 +31,9 @@ COPY backend ./backend
 COPY --from=frontend-build /build/frontend/dist ./frontend/dist
 
 RUN pip install --upgrade pip==25.1.1 wheel==0.45.1 \
-    && pip install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128 \
-    && pip install -e '.[tts,quality]'
+    && pip install filelock fsspec jinja2 networkx setuptools sympy typing-extensions
+RUN pip install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128
+RUN pip install -e '.[tts,quality]'
 
 RUN getent group 1000 >/dev/null || groupadd --gid 1000 app \
     && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin app \
