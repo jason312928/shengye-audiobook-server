@@ -27,7 +27,7 @@ COPY pyproject.toml ./
 COPY backend ./backend
 COPY --from=frontend-build /build/frontend/dist ./frontend/dist
 
-RUN pip install --upgrade pip==25.1.1 setuptools==80.9.0 wheel==0.45.1 \
+RUN pip install --upgrade pip==25.1.1 wheel==0.45.1 \
     && pip install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128 \
     && pip install -e '.[tts,quality]'
 
