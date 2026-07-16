@@ -32,7 +32,7 @@ COPY --from=frontend-build /build/frontend/dist ./frontend/dist
 
 RUN pip install --upgrade pip==25.1.1 wheel==0.45.1 \
     && pip install filelock fsspec jinja2 networkx setuptools sympy typing-extensions
-RUN pip install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128
+RUN pip install torch==2.8.0 torchaudio==2.8.0 --index-url https://mirrors.nju.edu.cn/pytorch/whl/cu128
 RUN pip install -e '.[tts,quality]'
 
 RUN getent group 1000 >/dev/null || groupadd --gid 1000 app \
