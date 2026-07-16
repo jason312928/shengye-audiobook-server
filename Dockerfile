@@ -12,6 +12,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
+    PIP_INDEX_URL=https://mirrors.nju.edu.cn/pypi/web/simple \
     HF_HOME=/data/models/huggingface \
     MODELSCOPE_CACHE=/data/models/modelscope \
     PATH=/opt/venv/bin:$PATH
