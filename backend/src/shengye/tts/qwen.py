@@ -33,11 +33,11 @@ class QwenTTSAdapter:
         self.load_seconds = 0.0
 
     def _target_model(self, options: GenerationOptions) -> str:
-        return (
-            self.settings.tts_model_clone
-            if options.voice_mode == VoiceMode.CLONE
-            else self.settings.tts_model_preset
-        )
+        if options.voice_mode == VoiceMode.CLONE:
+            return self.settings.tts_model_clone
+        if options.voice_mode == VoiceMode.DESIGN:
+            return self.settings.tts_model_design
+        return self.settings.tts_model_preset
 
     def _load(self, target: str) -> None:
         if self.model is not None and self.model_id == target:

@@ -176,11 +176,11 @@ class JobService:
         return job_id
 
     def _model_id(self, options: GenerationOptions) -> str:
-        return (
-            self.settings.tts_model_clone
-            if options.voice_mode == "clone"
-            else self.settings.tts_model_preset
-        )
+        if options.voice_mode == "clone":
+            return self.settings.tts_model_clone
+        if options.voice_mode == "design":
+            return self.settings.tts_model_design
+        return self.settings.tts_model_preset
 
     def _voice_fingerprint(self, options: GenerationOptions) -> str:
         if options.voice_mode == "preset":

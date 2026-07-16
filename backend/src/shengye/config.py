@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     max_retries: int = Field(2, ge=0, le=10)
     tts_model_preset: str = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
     tts_model_clone: str = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+    tts_model_design: str = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
     tts_device: str = "cuda:0"
     tts_dtype: Literal["float16", "bfloat16", "float32"] = "float16"
     tts_attention: Literal["sdpa", "eager", "flash_attention_2"] = "sdpa"

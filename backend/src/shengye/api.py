@@ -422,7 +422,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "max_upload_mb": settings.max_upload_mb,
             "default_quality": settings.default_quality,
             "max_retries": settings.max_retries,
-            "models": {"preset": settings.tts_model_preset, "clone": settings.tts_model_clone},
+            "models": {
+                "preset": settings.tts_model_preset,
+                "clone": settings.tts_model_clone,
+                "design": settings.tts_model_design,
+            },
             "device": settings.tts_device,
             "dtype": settings.tts_dtype,
             "attention": settings.tts_attention,

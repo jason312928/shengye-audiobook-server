@@ -39,3 +39,17 @@ def test_pause_resume_and_recovery(settings: Settings, database: Database) -> No
     assert claimed_again is None
     assert database.recover_interrupted() == 1
     assert database.claim_next_segment() is not None
+
+
+def test_voice_design_uses_dedicated_model(settings: Settings, database: Database) -> None:
+    staged = settings.staging_dir / "design.txt"
+    staged.write_text("第一章\n这是语音设计模型路由测试。", encoding="utf-8")
+    job_id = JobService(settings, database).create_from_staged(
+        staged,
+        "design.txt",
+        GenerationOptions(voice_mode="design", voice_design="沉稳温暖的女声"),
+    )
+    job = database.get_job(job_id)
+    assert job is not None
+    manifest = Path(job["work_dir"]) / "manifest.json"
+    assert settings.tts_model_design in manifest.read_text(encoding="utf-8")
