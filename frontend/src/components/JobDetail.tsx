@@ -8,6 +8,11 @@ import { Status } from "./Status";
 function clock(seconds?: number) { if (seconds == null) return "—"; const h = Math.floor(seconds / 3600); const m = Math.floor(seconds % 3600 / 60); const s = Math.floor(seconds % 60); return [h, m, s].map((v) => String(v).padStart(2, "0")).join(":"); }
 function size(bytes: number) { return `${(bytes / 1024 / 1024).toFixed(1)} MB`; }
 function actionFor(status: JobStatus) { if (status === "running") return "pause"; if (status === "paused") return "resume"; if (status === "failed" || status === "cancelled") return "retry"; return null; }
+function modelName(mode: "preset" | "clone" | "design") {
+  if (mode === "clone") return "Qwen3‑TTS Base";
+  if (mode === "design") return "Qwen3‑TTS VoiceDesign";
+  return "Qwen3‑TTS CustomVoice";
+}
 
 function SegmentReview({ jobId, onResolved }: { jobId: string; onResolved: () => Promise<void> }) {
   const [segments, setSegments] = useState<ReviewSegment[]>([]);
@@ -68,7 +73,7 @@ export function JobDetail({ id, onBack }: { id: string; onBack: () => void }) {
     {job.outputs.length ? <section className="output-section"><div className="section-heading"><span>生成文件</span><small>已通过 ffprobe 验证</small></div>{job.outputs.map((output) => <a className="output-row" key={output.format} href={`/api/jobs/${job.id}/outputs/${output.format}`}><span className="output-icon"><Icon name="download" /></span><span><strong>{output.format.toUpperCase()}</strong><small>{output.codec.toUpperCase()} · {size(output.size_bytes)} · {clock(output.duration_seconds)} · {output.chapter_count} 章</small></span><span>下载</span></a>)}</section> : null}
     <SegmentReview jobId={job.id} onResolved={refresh} />
     <div className="detail-grid"><section><div className="section-heading"><span>章节</span><small>{job.current_chapter ? `当前：${job.current_chapter}` : `${job.chapters.length} 个章节`}</small></div><div className="chapter-list">{job.chapters.map((chapter) => { const progress = chapter.total_segments ? chapter.completed_segments / chapter.total_segments : 0; return <div className="chapter-row" key={chapter.id}><span className="chapter-number">{String(chapter.position + 1).padStart(2, "0")}</span><span><strong>{chapter.title}</strong><small>{chapter.completed_segments} / {chapter.total_segments} 片段</small></span><span className="chapter-progress"><i style={{ width: `${progress * 100}%` }} /></span></div>; })}</div></section>
-      <aside className="inspector"><div className="section-heading"><span>运行信息</span></div><dl><div><dt>模型</dt><dd>{job.options.voice_mode === "clone" ? "Qwen3‑TTS Base" : "Qwen3‑TTS CustomVoice"}</dd></div><div><dt>质量</dt><dd>{job.options.quality}</dd></div><div><dt>声音</dt><dd>{job.options.speaker || job.options.voice_id}</dd></div><div><dt>重试</dt><dd>{job.retry_count}</dd></div><div><dt>开始时间</dt><dd>{job.started_at ? new Date(job.started_at).toLocaleString("zh-CN") : "—"}</dd></div></dl></aside></div>
+      <aside className="inspector"><div className="section-heading"><span>运行信息</span></div><dl><div><dt>模型</dt><dd>{modelName(job.options.voice_mode)}</dd></div><div><dt>质量</dt><dd>{job.options.quality}</dd></div><div><dt>声音</dt><dd>{job.options.voice_mode === "design" ? job.options.voice_design : job.options.voice_mode === "clone" ? job.options.voice_id : job.options.speaker}</dd></div><div><dt>重试</dt><dd>{job.retry_count}</dd></div><div><dt>开始时间</dt><dd>{job.started_at ? new Date(job.started_at).toLocaleString("zh-CN") : "—"}</dd></div></dl></aside></div>
     <section className="events"><div className="section-heading"><span>运行日志</span><small>最近 {job.recent_events.length} 条</small></div>{job.recent_events.slice(0, 30).map((event) => <div className={`event-row event-${event.level}`} key={event.id}><span>{new Date(event.created_at).toLocaleTimeString("zh-CN")}</span><strong>{event.category}</strong><p>{event.message}</p></div>)}</section>
   </div>;
 }
