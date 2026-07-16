@@ -1,0 +1,11 @@
+{
+  "voice_mode": "preset",
+  "speaker": "Vivian",
+  "language": "zh",
+  "quality": "fast",
+  "output_formats": ["m4a", "m4b"],
+  "bitrate": "96k",
+  "seed": 42,
+  "segment_target_chars": 80,
+  "segment_max_chars": 120
+}
