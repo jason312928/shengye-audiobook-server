@@ -24,7 +24,6 @@ x-app: &app
     - no-new-privileges:true
   cap_drop:
     - ALL
-  init: true
   logging:
     driver: json-file
     options:
