@@ -7,6 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import soundfile as sf
+from opencc import OpenCC
+
+_T2S = OpenCC("t2s")
 
 
 class AudioValidationError(ValueError):
@@ -46,7 +49,8 @@ def validate_audio(path: Path, text: str) -> dict[str, Any]:
 
 def normalized_similarity(expected: str, actual: str) -> float:
     def clean(value: str) -> str:
-        return re.sub(r"[^\w\u3040-\u30ff\u3400-\u9fff]+", "", value.lower())
+        normalized = _T2S.convert(value.lower())
+        return re.sub(r"[^\w\u3040-\u30ff\u3400-\u9fff]+", "", normalized)
 
     left, right = clean(expected), clean(actual)
     if not left or not right:
