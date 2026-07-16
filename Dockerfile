@@ -16,7 +16,8 @@ ENV PYTHONUNBUFFERED=1 \
     MODELSCOPE_CACHE=/data/models/modelscope \
     PATH=/opt/venv/bin:$PATH
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN sed -i 's|http://deb.debian.org/debian-security|https://mirrors.nju.edu.cn/debian-security|g; s|http://deb.debian.org/debian|https://mirrors.nju.edu.cn/debian|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl ffmpeg git libsndfile1 sox tini \
     && rm -rf /var/lib/apt/lists/* \
     && python -m venv /opt/venv
