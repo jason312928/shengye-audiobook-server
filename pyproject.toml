@@ -11,11 +11,11 @@ dependencies = [
   "beautifulsoup4==4.12.3",
   "charset-normalizer==3.4.2",
   "ebooklib==0.19",
-  "fastapi==0.115.12",
+  "fastapi==0.139.0",
   "numpy==1.26.4",
   "opencc-python-reimplemented==0.1.7",
   "pydantic-settings==2.9.1",
-  "python-multipart==0.0.20",
+  "python-multipart==0.0.31",
   "soundfile==0.13.1",
   "uvicorn[standard]==0.34.2",
 ]
@@ -34,8 +34,8 @@ quality = [
 dev = [
   "httpx==0.28.1",
   "mypy==1.15.0",
-  "pytest==8.3.5",
-  "pytest-asyncio==0.26.0",
+  "pytest==9.0.3",
+  "pytest-asyncio==1.4.0",
   "pytest-cov==6.1.1",
   "ruff==0.11.10",
 ]
