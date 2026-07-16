@@ -1,0 +1,73 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "shengye-audiobook"
+version = "0.1.0"
+description = "Persistent local Qwen3-TTS audiobook generator"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "beautifulsoup4==4.12.3",
+  "charset-normalizer==3.4.2",
+  "ebooklib==0.19",
+  "fastapi==0.115.12",
+  "numpy==1.26.4",
+  "pydantic-settings==2.9.1",
+  "python-multipart==0.0.20",
+  "soundfile==0.13.1",
+  "uvicorn[standard]==0.34.2",
+]
+
+[project.optional-dependencies]
+tts = [
+  "qwen-tts @ git+https://github.com/QwenLM/Qwen3-TTS.git@022e286b98fbec7e1e916cb940cdf532cd9f488e",
+  "nvidia-ml-py==13.580.82",
+]
+quality = [
+  "faster-whisper==1.2.1",
+  "ctranslate2==4.7.1",
+]
+
+[dependency-groups]
+dev = [
+  "httpx==0.28.1",
+  "mypy==1.15.0",
+  "pytest==8.3.5",
+  "pytest-asyncio==0.26.0",
+  "pytest-cov==6.1.1",
+  "ruff==0.11.10",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["backend/src/shengye"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.pytest.ini_options]
+pythonpath = ["backend/src"]
+testpaths = ["backend/tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"backend/src/shengye/db.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["shengye"]
+plugins = ["pydantic.mypy"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["soundfile", "ebooklib.*", "bs4.*", "faster_whisper.*", "torch.*", "qwen_tts.*"]
+ignore_missing_imports = true
