@@ -42,6 +42,8 @@ def test_worker_generates_and_validates_segment(settings: Settings, database: Da
     row = database.get_job(job_id)
     assert row is not None
     assert row["completed_segments"] == 1
+    assert row["chapters"][0]["status"] == "completed"
+    assert row["chapters"][0]["duration_seconds"] > 0
     segment = database.chapter_segments(job_id)[0]
     assert Path(segment["audio_path"]).is_file()
     assert segment["status"] == "completed"

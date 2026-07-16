@@ -6,6 +6,7 @@ __pycache__/
 .mypy_cache/
 *.py[cod]
 *.sqlite3
+*.bundle
 node_modules/
 frontend/dist/
 frontend/*.tsbuildinfo

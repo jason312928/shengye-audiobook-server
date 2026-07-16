@@ -277,8 +277,20 @@ class Database:
             result["chapters"] = [
                 dict(item)
                 for item in connection.execute(
-                    """SELECT c.*, COUNT(s.id) total_segments,
-                    SUM(CASE WHEN s.status IN ('completed','accepted') THEN 1 ELSE 0 END) completed_segments
+                    """SELECT c.id,c.job_id,c.position,c.title,c.href,c.included,c.raw_path,
+                    c.normalized_path,c.output_path,
+                    COALESCE(SUM(s.duration_seconds),0) duration_seconds,
+                    COUNT(s.id) total_segments,
+                    SUM(CASE WHEN s.status IN ('completed','accepted') THEN 1 ELSE 0 END) completed_segments,
+                    CASE
+                        WHEN COUNT(s.id)=0 THEN 'pending'
+                        WHEN SUM(CASE WHEN s.status IN ('completed','accepted') THEN 1 ELSE 0 END)=COUNT(s.id)
+                            THEN 'completed'
+                        WHEN SUM(CASE WHEN s.status='processing' THEN 1 ELSE 0 END)>0 THEN 'running'
+                        WHEN SUM(CASE WHEN s.status IN ('failed','needs_review') THEN 1 ELSE 0 END)>0
+                            THEN 'needs_review'
+                        ELSE 'pending'
+                    END status
                     FROM chapters c LEFT JOIN segments s ON s.chapter_id=c.id
                     WHERE c.job_id=? GROUP BY c.id ORDER BY c.position""",
                     (job_id,),
@@ -613,6 +625,20 @@ class Database:
                     utc_now(),
                 ),
             )
+
+    def complete_chapters(self, job_id: str, chapters: list[dict[str, Any]]) -> None:
+        with self.transaction() as connection:
+            for chapter in chapters:
+                connection.execute(
+                    """UPDATE chapters SET status='completed',output_path=?,duration_seconds=?
+                    WHERE job_id=? AND position=?""",
+                    (
+                        str(chapter["path"]),
+                        float(chapter["duration_seconds"]),
+                        job_id,
+                        int(chapter["position"]),
+                    ),
+                )
 
     def chapter_segments(self, job_id: str) -> list[dict[str, Any]]:
         with self.connection() as connection:

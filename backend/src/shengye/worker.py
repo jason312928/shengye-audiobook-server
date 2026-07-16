@@ -34,13 +34,30 @@ class Worker:
 
     def run(self, *, once: bool = False) -> None:
         self.recover()
-        while not self.stop_event.is_set():
+        heartbeat_stop = threading.Event()
+        heartbeat_thread = threading.Thread(
+            target=self._heartbeat_loop,
+            args=(heartbeat_stop,),
+            name="shengye-heartbeat",
+            daemon=True,
+        )
+        heartbeat_thread.start()
+        try:
+            while not self.stop_event.is_set():
+                worked = self.process_once()
+                if once:
+                    return
+                if not worked:
+                    self.stop_event.wait(self.settings.worker_poll_seconds)
+        finally:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=3)
+
+    def _heartbeat_loop(self, stop_event: threading.Event) -> None:
+        interval = min(2.0, max(0.5, self.settings.worker_poll_seconds))
+        while not stop_event.is_set():
             self._write_heartbeat()
-            worked = self.process_once()
-            if once:
-                return
-            if not worked:
-                self.stop_event.wait(self.settings.worker_poll_seconds)
+            stop_event.wait(interval)
 
     def _write_heartbeat(self) -> None:
         path = self.settings.data_dir / "worker-heartbeat.json"
@@ -169,7 +186,8 @@ class Worker:
         self.database.set_job_status(job_id, JobStatus.ASSEMBLING)
         self.database.event(job_id, "开始无损合并、响度处理和最终编码", category="audio")
         try:
-            outputs, _ = assemble_job(job, segments, self.settings)
+            outputs, report = assemble_job(job, segments, self.settings)
+            self.database.complete_chapters(job_id, report["chapters"])
             for output in outputs:
                 self.database.add_output(job_id, output)
             self.database.set_job_status(job_id, JobStatus.COMPLETED)
