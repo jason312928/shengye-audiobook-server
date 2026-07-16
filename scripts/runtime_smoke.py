@@ -41,7 +41,7 @@ def main() -> None:
             }
         )
         probe = torch.ones((1024, 1024), device="cuda", dtype=torch.float16)
-        report["cuda_probe_sum"] = float((probe @ probe).sum().item())
+        report["cuda_probe_mean"] = float((probe @ probe).mean().item())
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if not cuda_available:
         raise SystemExit("CUDA is not available inside the container")
