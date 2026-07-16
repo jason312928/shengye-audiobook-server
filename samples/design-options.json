@@ -1,0 +1,11 @@
+{
+  "voice_mode": "design",
+  "voice_design": "沉稳、温暖、清晰的成年女声，适合文学有声书叙述，语速自然，情绪克制",
+  "language": "zh",
+  "quality": "fast",
+  "output_formats": ["m4a", "m4b"],
+  "bitrate": "96k",
+  "seed": 42,
+  "segment_target_chars": 100,
+  "segment_max_chars": 160
+}
