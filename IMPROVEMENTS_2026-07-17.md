@@ -271,3 +271,25 @@ SHENGYE_PIPELINE_DEPTH=2
 - mypy：22 个源码文件通过。
 - TypeScript + Vite 生产构建：通过。
 - 原始《注意力曲线》EPUB 离线回归：22 个真实章节、521 个片段、0 个残留下划线片段、0 个不足 20 字短片段。
+
+## 15. NVIDIA CDI 根治与部署验收
+
+### 根因与改法
+
+- 服务器使用 systemd cgroup v2。旧 Compose `gpus: all` 通过 NVIDIA legacy hook 注入设备，执行 `systemctl daemon-reload` 后可能令运行中容器失去 GPU 设备权限。
+- Compose 改为原生 CDI `devices: ["nvidia.com/gpu=all"]`，设备节点成为 OCI 容器配置的一部分，不再依赖容易丢失权限的旧式 prestart hook。
+- 服务器现有 NVIDIA Container Toolkit 1.19.1 已提供 `nvidia-cdi-refresh.path`，CDI 规范位于 `/var/run/cdi/nvidia.yaml`；不需要更换驱动或安装额外软件包。
+- 新增 `ops/setup-nvidia-cdi.sh` 和 `ops/verify-nvidia-cdi-reload.sh`，分别负责生成/验证 CDI 规范与复发测试。
+
+### 真实验收
+
+- CDI 独立容器：`nvidia.com/gpu=all` 成功解析为 RTX 2080 Ti。
+- API、Worker 使用 CDI 受控重建成功；数据库中 13 个任务均为 completed，重建时没有运行中任务。
+- 保持同一个 Worker 容器 ID，连续执行 3 次 `systemctl daemon-reload`；每轮 `nvidia-smi` 与 CUDA 张量运算全部成功。
+- 新 Worker 实际加载 Qwen3-TTS，以 SDPA/FP16 在 GPU 上生成 1.2 秒、24 kHz 测试音频，模型推理约 3.0 秒；FFprobe 通过，测试文件随后删除。
+- 重建释放了旧 Worker 常驻模型占用，空闲显存从约 8.4 GiB 降至约 0.6 GiB；模型会在下一次真实任务首片段按需加载。
+
+### 提交边界
+
+- 应用质量、章节解析与审核体验为独立提交 `f247caf`。
+- CDI Compose、脚本与文档为独立提交 `afc2644`，只在上述复发测试通过后部署到稳定服务器。

@@ -66,3 +66,5 @@ EPUB 的 spine 决定文档顺序，TOC 的 `href#fragment` 决定真实章节�
 ## 安全边界
 
 上传同时检查扩展名、大小和真实结构。EPUB 检查条目路径、数量、单文件/总展开大小和压缩比。下载路径必须位于对应任务目录。外部进程全部使用参数数组且禁用 shell。服务只通过防火墙暴露给局域网，不提供账户系统，因此不应直接暴露到互联网。
+
+GPU 通过 Compose `devices: ["nvidia.com/gpu=all"]` 使用原生 CDI 注入，不依赖旧式 `gpus: all`/OCI prestart hook。`nvidia-cdi-refresh.path` 在驱动、Toolkit 更新或重启后刷新 `/var/run/cdi/nvidia.yaml`。`ops/verify-nvidia-cdi-reload.sh` 在不重建 worker 的前提下反复执行 `systemctl daemon-reload`，并同时检查 NVML 与真实 CUDA 张量运算。

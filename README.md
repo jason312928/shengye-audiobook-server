@@ -158,7 +158,7 @@ docker compose down
 
 ## 常见问题
 
-- **GPU 不可用**：运行 `nvidia-smi`、`docker run --rm --gpus all ubuntu:24.04 nvidia-smi`，并检查 NVIDIA Container Toolkit。
+- **GPU 不可用**：本项目使用原生 CDI `nvidia.com/gpu=all`，避免 systemd cgroup v2 下执行 `daemon-reload` 后旧式 hook 丢失 GPU 权限。先运行 `nvidia-smi` 和 `nvidia-ctk cdi list`，再执行 `sudo ops/setup-nvidia-cdi.sh`；部署后可用 `sudo ops/verify-nvidia-cdi-reload.sh` 连续验证 NVML 与 CUDA。
 - **模型下载失败**：检查 DNS/镜像；可重启 worker 继续下载。已完成的片段不会丢失。
 - **磁盘不足**：健康页会降级，worker 在少于 2 GiB 时停止领取新片段。清理已确认不需要的任务或扩容，不要直接删除运行中任务目录。
 - **EPUB 无章节**：确认文件无 DRM 且 OPF/spine 有效；系统不会处理 DRM。

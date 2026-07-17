@@ -22,7 +22,10 @@ x-app: &app
   volumes:
     - /data/shengye:/data/shengye
     - /data/models:/data/models
-  gpus: all
+  # Native CDI keeps the device nodes in the OCI spec, so a systemd
+  # daemon-reload cannot silently revoke GPU access from a running container.
+  devices:
+    - "nvidia.com/gpu=all"
   security_opt:
     - no-new-privileges:true
   cap_drop:
