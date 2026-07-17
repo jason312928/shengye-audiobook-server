@@ -11,6 +11,8 @@ _BLANKS = re.compile(r"\n[ \t]*\n(?:[ \t]*\n)+")
 _ZH_YEAR = re.compile(r"(?<!\d)(\d{4})年")
 _ZH_DATE = re.compile(r"(?<!\d)(\d{1,2})月(\d{1,2})日")
 _ZH_PERCENT = re.compile(r"(\d+(?:\.\d+)?)%")
+_LAYOUT_FILLERS = re.compile(r"[_＿﹍﹎]{2,}")
+_SPACE_BEFORE_PUNCTUATION = re.compile(r"[ \t]+([，。！？；：、,.!?;:])")
 
 _ZH_DIGITS = "零一二三四五六七八九"
 
@@ -78,3 +80,15 @@ def normalize_text(text: str, language: str) -> str:
     elif lang.startswith("ja") or lang == "japanese":
         normalized = _normalize_ja(normalized)
     return _normalize_common(normalized)
+
+
+def prepare_tts_text(text: str) -> str:
+    """Remove visual form fillers without changing meaningful punctuation or wording."""
+    prepared = _LAYOUT_FILLERS.sub("", text)
+    prepared = _SPACE_BEFORE_PUNCTUATION.sub(r"\1", prepared)
+    return _normalize_common(prepared)
+
+
+def is_speakable_text(text: str) -> bool:
+    """Return whether text contains something a speech model should pronounce."""
+    return any(unicodedata.category(character)[0] in {"L", "N"} for character in text)

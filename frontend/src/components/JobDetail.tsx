@@ -14,48 +14,78 @@ function modelName(mode: "preset" | "clone" | "design") {
   return "Qwen3‑TTS CustomVoice";
 }
 
+const REVIEW_PAGE_SIZE = 10;
+const SPEAKABLE_TEXT = /[\p{L}\p{N}]/u;
+
 function SegmentReview({ jobId, onResolved }: { jobId: string; onResolved: () => Promise<void> }) {
-  const [segments, setSegments] = useState<ReviewSegment[]>([]);
+  const [view, setView] = useState<"review" | "accepted">("review");
+  const [page, setPage] = useState(1);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string>();
-  const [error, setError] = useState<string>();
-  const load = useCallback(async () => {
-    try {
-      const rows = await api.reviewSegments(jobId);
-      setSegments(rows);
-      setDrafts(Object.fromEntries(rows.map((row) => [row.id, row.model_text])));
-      setError(undefined);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "读取待复核片段失败");
-    }
-  }, [jobId]);
-  useEffect(() => { void load(); }, [load]);
-  if (!segments.length && !error) return null;
-  const resolve = async (segment: ReviewSegment, action: "accept" | "regenerate") => {
+  const [actionError, setActionError] = useState<string>();
+  const [lastAccepted, setLastAccepted] = useState<ReviewSegment>();
+  const loader = useCallback(
+    () => api.reviewSegments(jobId, page, REVIEW_PAGE_SIZE, view),
+    [jobId, page, view],
+  );
+  const { data, error: pollingError, refresh } = usePolling(loader, 3000, [jobId, page, view]);
+  const segments = data?.items ?? [];
+  useEffect(() => {
+    if (!data) return;
+    setDrafts((current) => {
+      const next = { ...current };
+      for (const row of data.items) next[row.id] ??= row.model_text;
+      return next;
+    });
+    if (data.pages > 0 && page > data.pages) setPage(data.pages);
+  }, [data, page]);
+  if (data && data.review_total === 0 && data.accepted_total === 0 && !actionError && !pollingError) return null;
+  const resolve = async (segment: ReviewSegment, action: "accept" | "regenerate" | "reopen") => {
     setBusy(segment.id);
-    setError(undefined);
+    setActionError(undefined);
     try {
-      if (action === "accept") await api.acceptSegment(segment.id);
-      else await api.regenerateSegment(segment.id, drafts[segment.id]?.trim() || segment.model_text);
-      await load();
+      if (action === "accept") {
+        await api.acceptSegment(segment.id);
+        setLastAccepted(segment);
+      } else if (action === "reopen") {
+        await api.reopenSegment(segment.id);
+        setLastAccepted(undefined);
+        setView("review");
+        setPage(1);
+      } else {
+        await api.regenerateSegment(segment.id, drafts[segment.id] ?? segment.model_text);
+      }
+      await refresh();
       await onResolved();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "操作失败");
+      setActionError(reason instanceof Error ? reason.message : "操作失败");
     } finally {
       setBusy(undefined);
     }
   };
   return <section className="review-section" aria-labelledby="review-heading">
-    <div className="section-heading"><span id="review-heading">异常片段复核</span><small>{segments.length} 个片段需要处理</small></div>
-    {error ? <div className="inline-error">{error}</div> : null}
+    <div className="section-heading"><span id="review-heading">异常片段复核</span><small>每 3 秒自动更新</small></div>
+    <div className="review-toolbar" role="tablist" aria-label="复核片段分类">
+      <button className={view === "review" ? "active" : ""} role="tab" aria-selected={view === "review"} onClick={() => { setView("review"); setPage(1); }}>待处理 {data?.review_total ?? 0}</button>
+      <button className={view === "accepted" ? "active" : ""} role="tab" aria-selected={view === "accepted"} onClick={() => { setView("accepted"); setPage(1); }}>已人工接受 {data?.accepted_total ?? 0}</button>
+    </div>
+    {lastAccepted ? <div className="undo-banner"><span>已接受片段 {lastAccepted.global_position + 1}</span><button disabled={busy === lastAccepted.id} onClick={() => void resolve(lastAccepted, "reopen")}>撤销并重新处理</button></div> : null}
+    {actionError || pollingError ? <div className="inline-error">{actionError || pollingError}</div> : null}
+    {!segments.length ? <div className="review-empty">{view === "review" ? "当前没有待处理片段" : "还没有人工接受的片段"}</div> : null}
     <div className="review-list">{segments.map((segment) => <article className="review-card" key={segment.id}>
-      <header><div><strong>片段 {segment.global_position + 1}</strong><small>{segment.chapter_title} · 已尝试 {segment.attempts} 次</small></div><span className="review-state">{segment.status === "needs_review" ? "需要复核" : "失败"}</span></header>
+      <header><div><strong>片段 {segment.global_position + 1}</strong><small>{segment.chapter_title} · 已尝试 {segment.attempts} 次</small></div><span className="review-state">{segment.status === "accepted" ? "已人工接受" : segment.status === "needs_review" ? "需要复核" : "失败"}</span></header>
       {segment.error ? <p className="review-error">{segment.error}</p> : null}
       {segment.audio_path ? <audio controls preload="none" src={`/api/segments/${segment.id}/audio`} /> : null}
       {segment.asr_text ? <p className="asr-result"><span>识别结果</span>{segment.asr_text}{segment.similarity != null ? `（相似度 ${Math.round(segment.similarity * 100)}%）` : ""}</p> : null}
-      <label><span>送入模型的文本</span><textarea rows={4} value={drafts[segment.id] ?? segment.model_text} onChange={(event) => setDrafts((current) => ({ ...current, [segment.id]: event.target.value }))} /></label>
-      <footer>{segment.audio_path ? <button className="secondary-button" disabled={busy === segment.id} onClick={() => void resolve(segment, "accept")}>接受当前音频</button> : null}<button className="primary-button" disabled={busy === segment.id || !drafts[segment.id]?.trim()} onClick={() => void resolve(segment, "regenerate")}>修改并重新生成</button></footer>
+      <div className="source-text"><span>原始片段</span><p>{segment.source_text || "（空白）"}</p></div>
+      <label><span>实际朗读文本（可用同音字修正多音字读法）</span><textarea rows={4} value={drafts[segment.id] ?? segment.model_text} onChange={(event) => setDrafts((current) => ({ ...current, [segment.id]: event.target.value }))} /></label>
+      {!SPEAKABLE_TEXT.test(drafts[segment.id] ?? segment.model_text) ? <p className="silence-hint">此片段将只保留停顿，不调用 TTS 或 Whisper。</p> : null}
+      <footer>
+        {segment.status === "accepted" ? <button className="secondary-button" disabled={busy === segment.id} onClick={() => void resolve(segment, "reopen")}>撤销接受</button> : segment.audio_path ? <button className="secondary-button" disabled={busy === segment.id} onClick={() => void resolve(segment, "accept")}>接受当前音频</button> : null}
+        <button className="primary-button" disabled={busy === segment.id} onClick={() => void resolve(segment, "regenerate")}>{SPEAKABLE_TEXT.test(drafts[segment.id] ?? segment.model_text) ? "修改并重新生成" : "保存为停顿"}</button>
+      </footer>
     </article>)}</div>
+    {data && data.pages > 1 ? <nav className="review-pagination" aria-label="异常片段分页"><button disabled={page <= 1 || Boolean(busy)} onClick={() => setPage((current) => Math.max(1, current - 1))}>上一页</button><span>第 {data.page} / {data.pages} 页 · 共 {data.total} 个</span><button disabled={page >= data.pages || Boolean(busy)} onClick={() => setPage((current) => current + 1)}>下一页</button></nav> : null}
   </section>;
 }
 

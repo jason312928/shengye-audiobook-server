@@ -22,3 +22,19 @@ def test_transcript_assessment_rejects_missing_content() -> None:
     )
     assert assessment["passed"] is False
     assert assessment["length_ratio"] < 0.5
+
+
+def test_numeric_and_near_homophone_variants_are_accepted() -> None:
+    assert assess_transcript("成功1", "成功一")["passed"] is True
+    assessment = assess_transcript("井井有条的生活习惯", "僅僅有條的生活習慣")
+    assert assessment["passed"] is True
+    assert assessment["phonetic_similarity"] >= 0.88
+
+
+def test_trailing_gibberish_is_rejected_even_when_prefix_matches() -> None:
+    assessment = assess_transcript(
+        "无益的思想：________________________________",
+        "无益的思想 first brooch wrote it first brooch wrote",
+    )
+    assert assessment["passed"] is False
+    assert assessment["length_ok"] is False

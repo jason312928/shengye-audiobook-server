@@ -70,8 +70,8 @@ def _metadata_first(book: epub.EpubBook, namespace: str, name: str) -> str:
     return str(values[0][0]).strip() if values else ""
 
 
-def _toc_titles(book: epub.EpubBook) -> dict[str, str]:
-    result: dict[str, str] = {}
+def _toc_entries(book: epub.EpubBook) -> dict[str, list[tuple[str | None, str]]]:
+    result: dict[str, list[tuple[str | None, str]]] = {}
 
     def visit(items: object) -> None:
         if isinstance(items, list | tuple):
@@ -81,8 +81,11 @@ def _toc_titles(book: epub.EpubBook) -> dict[str, str]:
         href = getattr(items, "href", None)
         title = getattr(items, "title", None)
         if href and title:
-            path = unquote(urldefrag(str(href))[0]).lstrip("./")
-            result[path] = str(title).strip()
+            raw_path, fragment = urldefrag(str(href))
+            path = unquote(raw_path).lstrip("./")
+            result.setdefault(path, []).append(
+                (unquote(fragment) if fragment else None, str(title).strip())
+            )
         subitems = getattr(items, "subitems", None)
         if subitems:
             visit(subitems)
@@ -91,7 +94,7 @@ def _toc_titles(book: epub.EpubBook) -> dict[str, str]:
     return result
 
 
-def _visible_text(content: bytes) -> str:
+def _visible_soup(content: bytes) -> BeautifulSoup:
     soup = BeautifulSoup(content, "html.parser")
     for tag in soup.find_all(_DROP_TAGS):
         tag.decompose()
@@ -106,6 +109,20 @@ def _visible_text(content: bytes) -> str:
             or "noteref" in classes
         ):
             tag.decompose()
+    return soup
+
+
+def _pieces_text(pieces: list[str]) -> str:
+    text = " ".join(pieces)
+    text = re.sub(r" *\n *", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r"\s*[↩↵]\s*$", "", text)
+    return text.strip()
+
+
+def _visible_text(content: bytes) -> str:
+    soup = _visible_soup(content)
     pieces: list[str] = []
     root = soup.body or soup
     for node in root.descendants:
@@ -115,12 +132,44 @@ def _visible_text(content: bytes) -> str:
                 pieces.append(value.strip())
         elif isinstance(node, Tag) and node.name in _BLOCK_TAGS:
             pieces.append("\n\n" if node.name != "br" else "\n")
-    text = " ".join(pieces)
-    text = re.sub(r" *\n *", "\n", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    text = re.sub(r"[ \t]{2,}", " ", text)
-    text = re.sub(r"\s*[↩↵]\s*$", "", text)
-    return text.strip()
+    return _pieces_text(pieces)
+
+
+def _visible_sections(
+    content: bytes, entries: list[tuple[str | None, str]]
+) -> list[tuple[str, str]]:
+    soup = _visible_soup(content)
+    root = soup.body or soup
+    buckets: list[list[str]] = [[] for _ in entries]
+    anchors = {fragment: index for index, (fragment, _) in enumerate(entries) if fragment}
+    active = next((index for index, (fragment, _) in enumerate(entries) if fragment is None), None)
+    for node in root.descendants:
+        if isinstance(node, Tag):
+            identifier = str(node.get("id") or node.get("name") or "")
+            if identifier in anchors:
+                active = anchors[identifier]
+            if active is not None and node.name in _BLOCK_TAGS:
+                buckets[active].append("\n\n" if node.name != "br" else "\n")
+        elif isinstance(node, NavigableString) and active is not None:
+            value = re.sub(r"\s+", " ", str(node))
+            if value.strip():
+                buckets[active].append(value.strip())
+    return [
+        (title, _pieces_text(buckets[index]))
+        for index, (_, title) in enumerate(entries)
+        if _pieces_text(buckets[index])
+    ]
+
+
+def _is_generated_toc(content: bytes, text: str) -> bool:
+    soup = BeautifulSoup(content, "html.parser")
+    heading = soup.find(["h1", "h2", "h3", "title"])
+    heading_text = heading.get_text(" ", strip=True).lower() if heading else ""
+    first_line = text.splitlines()[0].strip().lower() if text else ""
+    return (
+        heading_text in {"table of contents", "contents", "目录"}
+        or first_line in {"table of contents", "contents", "目录"}
+    ) and len(soup.find_all("a", href=True)) >= 3
 
 
 def _cover(book: epub.EpubBook) -> tuple[bytes | None, str | None]:
@@ -142,7 +191,7 @@ def parse_epub(path: Path) -> BookData:
     author = _metadata_first(book, "DC", "creator")
     language = _metadata_first(book, "DC", "language") or "auto"
     description = _metadata_first(book, "DC", "description")
-    toc = _toc_titles(book)
+    toc = _toc_entries(book)
     chapters: list[ChapterData] = []
     warnings: list[str] = []
     for item_id, linear in book.spine:
@@ -152,25 +201,38 @@ def parse_epub(path: Path) -> BookData:
         if item is None or item.get_type() != ebooklib.ITEM_DOCUMENT:
             continue
         href = unquote(urldefrag(item.get_name())[0]).lstrip("./")
-        raw_text = _visible_text(item.get_content())
-        if not raw_text:
-            warnings.append(f"跳过无可朗读文本的 spine 项：{href}")
+        content = item.get_content()
+        entries = toc.get(href, [])
+        if entries:
+            sections = _visible_sections(content, entries)
+            for chapter_title, raw_text in sections:
+                chapters.append(
+                    ChapterData(
+                        position=len(chapters),
+                        title=chapter_title[:300],
+                        href=href,
+                        raw_text=raw_text,
+                        normalized_text=normalize_text(raw_text, language),
+                    )
+                )
             continue
-        soup = BeautifulSoup(item.get_content(), "html.parser")
+        raw_text = _visible_text(content)
+        if not raw_text or _is_generated_toc(content, raw_text):
+            warnings.append(f"跳过无正文或仅含导航的 spine 项：{href}")
+            continue
+        soup = BeautifulSoup(content, "html.parser")
         heading = soup.find(["h1", "h2", "h3"])
         chapter_title = (
-            toc.get(href)
-            or (heading.get_text(" ", strip=True) if heading else "")
+            (heading.get_text(" ", strip=True) if heading else "")
             or f"章节 {len(chapters) + 1}"
         )
-        normalized = normalize_text(raw_text, language)
         chapters.append(
             ChapterData(
                 position=len(chapters),
                 title=chapter_title[:300],
                 href=href,
                 raw_text=raw_text,
-                normalized_text=normalized,
+                normalized_text=normalize_text(raw_text, language),
             )
         )
     if not chapters:

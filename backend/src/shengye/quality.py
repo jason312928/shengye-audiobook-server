@@ -11,6 +11,23 @@ from opencc import OpenCC
 from pypinyin import Style, lazy_pinyin
 
 _T2S = OpenCC("t2s")
+_CLEAN_TEXT = re.compile(r"[^a-z0-9\u3040-\u30ff\u3400-\u9fff]+")
+_ENGLISH_DIGITS = {
+    "zero": "0",
+    "one": "1",
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+}
+_ENGLISH_DIGIT_PATTERN = re.compile(
+    r"\b(" + "|".join(_ENGLISH_DIGITS) + r")\b", re.IGNORECASE
+)
+_ZH_DIGITS = "零一二三四五六七八九"
 
 
 class AudioValidationError(ValueError):
@@ -50,14 +67,62 @@ def validate_audio(path: Path, text: str) -> dict[str, Any]:
 
 def normalized_text(value: str) -> str:
     normalized = _T2S.convert(value.lower())
-    return re.sub(r"[^\w\u3040-\u30ff\u3400-\u9fff]+", "", normalized)
+    normalized = _ENGLISH_DIGIT_PATTERN.sub(
+        lambda match: _ENGLISH_DIGITS[match.group(1).lower()], normalized
+    )
+    return _CLEAN_TEXT.sub("", normalized)
+
+
+def _integer_to_zh(value: str) -> str:
+    number = int(value)
+    if number == 0:
+        return _ZH_DIGITS[0]
+    if number >= 10_000:
+        return "".join(_ZH_DIGITS[int(character)] for character in value)
+    digits = [int(character) for character in str(number)]
+    units = ["", "十", "百", "千"]
+    pieces: list[str] = []
+    pending_zero = False
+    for index, digit in enumerate(digits):
+        unit_index = len(digits) - index - 1
+        if digit == 0:
+            pending_zero = bool(pieces)
+            continue
+        if pending_zero:
+            pieces.append("零")
+            pending_zero = False
+        if not (digit == 1 and unit_index == 1 and not pieces):
+            pieces.append(_ZH_DIGITS[digit])
+        pieces.append(units[unit_index])
+    return "".join(pieces)
+
+
+def _text_variants(value: str) -> list[str]:
+    cleaned = normalized_text(value)
+    if not cleaned:
+        return []
+    variants = {cleaned}
+    if re.search(r"\d", cleaned):
+        variants.add(
+            re.sub(
+                r"\d+",
+                lambda match: "".join(_ZH_DIGITS[int(char)] for char in match.group()),
+                cleaned,
+            )
+        )
+        variants.add(re.sub(r"\d+", lambda match: _integer_to_zh(match.group()), cleaned))
+    return sorted(variants)
 
 
 def normalized_similarity(expected: str, actual: str) -> float:
-    left, right = normalized_text(expected), normalized_text(actual)
-    if not left or not right:
+    left_variants, right_variants = _text_variants(expected), _text_variants(actual)
+    if not left_variants or not right_variants:
         return 0.0
-    return SequenceMatcher(None, left, right, autojunk=False).ratio()
+    return max(
+        SequenceMatcher(None, left, right, autojunk=False).ratio()
+        for left in left_variants
+        for right in right_variants
+    )
 
 
 def phonetic_tokens(value: str) -> list[str]:
@@ -73,11 +138,31 @@ def phonetic_tokens(value: str) -> list[str]:
     )
 
 
+def _phonetic_variant_tokens(value: str) -> list[list[str]]:
+    result: list[list[str]] = []
+    for cleaned in _text_variants(value):
+        if re.search(r"[\u3400-\u9fff]", cleaned):
+            result.append(
+                lazy_pinyin(cleaned, style=Style.TONE3, neutral_tone_with_five=True)
+            )
+        else:
+            result.append(list(cleaned))
+    return result
+
+
 def phonetic_similarity(expected: str, actual: str) -> float:
-    left, right = phonetic_tokens(expected), phonetic_tokens(actual)
-    if not left or not right:
+    left_variants = _phonetic_variant_tokens(expected)
+    right_variants = _phonetic_variant_tokens(actual)
+    if not left_variants or not right_variants:
         return 0.0
-    return SequenceMatcher(None, left, right, autojunk=False).ratio()
+    scores: list[float] = []
+    for left in left_variants:
+        for right in right_variants:
+            scores.append(SequenceMatcher(None, left, right, autojunk=False).ratio())
+            scores.append(
+                SequenceMatcher(None, "".join(left), "".join(right), autojunk=False).ratio()
+            )
+    return max(scores)
 
 
 def assess_transcript(
@@ -96,12 +181,18 @@ def assess_transcript(
     length_ratio = len(actual_clean) / expected_length
     short_text = len(expected_clean) <= 12
     same_pronunciation = phonetic >= short_phonetic_similarity
-    passed = effective >= accept_similarity or (short_text and same_pronunciation)
+    minimum_length_ratio = 0.5 if short_text else 0.7
+    maximum_length_ratio = 1.75 if short_text else 1.35
+    length_ok = minimum_length_ratio <= length_ratio <= maximum_length_ratio
+    passed = length_ok and (
+        effective >= accept_similarity or (short_text and same_pronunciation)
+    )
     return {
         "character_similarity": round(character, 6),
         "phonetic_similarity": round(phonetic, 6),
         "effective_similarity": round(effective, 6),
         "length_ratio": round(length_ratio, 6),
+        "length_ok": length_ok,
         "short_text": short_text,
         "same_pronunciation": same_pronunciation,
         "passed": passed,

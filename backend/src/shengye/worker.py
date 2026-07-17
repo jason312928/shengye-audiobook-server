@@ -12,12 +12,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from shengye.audio import assemble_job
+from shengye.audio import assemble_job, write_silence
 from shengye.config import Settings, get_settings
 from shengye.db import Database
 from shengye.domain import GenerationOptions, JobStatus, QualityMode, SegmentStatus
 from shengye.fingerprints import VOICE_PROMPT_VERSION, model_revision, package_version
 from shengye.quality import ASRValidator, assess_transcript, validate_audio
+from shengye.text import is_speakable_text
 from shengye.tts.base import TTSAdapter
 from shengye.tts.qwen import QwenTTSAdapter
 
@@ -207,6 +208,39 @@ class Worker:
         options = base_options.model_copy(update={"seed": effective_seed})
         global_position = int(str(item["global_position"]))
         target = Path(str(item["work_dir"])) / "segments" / f"{global_position:08d}.flac"
+        model_text = str(item["model_text"])
+
+        if not is_speakable_text(model_text):
+            duration = write_silence(target)
+            silence_validation = {
+                "duration_seconds": round(duration, 4),
+                "sample_rate": 24_000,
+                "channels": 1,
+                "attempt": attempt,
+                "effective_seed": effective_seed,
+                "non_speech": True,
+                "skipped_tts": True,
+                "skipped_asr": True,
+                "reason": "片段不含可朗读的文字或数字；仅保留停顿",
+            }
+            self._write_validation(
+                Path(str(item["work_dir"])), global_position, silence_validation
+            )
+            self.database.complete_segment(
+                segment_id,
+                audio_path=target,
+                duration_seconds=duration,
+                generation_seconds=0,
+                validation=silence_validation,
+                asr_text="",
+                similarity=1.0,
+            )
+            self.database.event(
+                job_id,
+                f"片段 {global_position} 为纯标点或排版占位，已转换为停顿",
+                category="quality",
+            )
+            return None
 
         if attempt == 1:
             cache = self.database.cache_hit(str(item["input_hash"]))
@@ -246,13 +280,13 @@ class Worker:
                     voice,
                 )
             _, generation_seconds = self.tts.synthesize(
-                str(item["model_text"]),
+                model_text,
                 target,
                 options,
                 voice,
                 job_id=job_id,
             )
-            validation = validate_audio(target, str(item["model_text"]))
+            validation = validate_audio(target, model_text)
             validation.update(
                 {
                     "attempt": attempt,
@@ -273,7 +307,7 @@ class Worker:
                     job_id=job_id,
                     global_position=global_position,
                     target=target,
-                    text=str(item["model_text"]),
+                    text=model_text,
                     language=options.language,
                     attempt=attempt,
                     generation_seconds=generation_seconds,

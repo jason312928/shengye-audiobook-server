@@ -316,14 +316,42 @@ class Database:
             row = connection.execute("SELECT * FROM segments WHERE id=?", (segment_id,)).fetchone()
             return dict(row) if row else None
 
-    def list_review_segments(self, job_id: str) -> list[dict[str, Any]]:
+    def list_review_segments(
+        self, job_id: str, *, page: int = 1, page_size: int = 10, view: str = "review"
+    ) -> dict[str, Any]:
+        statuses = ("accepted",) if view == "accepted" else ("failed", "needs_review")
+        placeholders = ",".join("?" for _ in statuses)
+        offset = (page - 1) * page_size
         with self.connection() as connection:
-            rows = connection.execute(
-                """SELECT s.*, c.title chapter_title FROM segments s JOIN chapters c ON c.id=s.chapter_id
-                WHERE s.job_id=? AND s.status IN ('failed','needs_review') ORDER BY s.global_position""",
+            counts = connection.execute(
+                """SELECT
+                SUM(CASE WHEN status IN ('failed','needs_review') THEN 1 ELSE 0 END) review_total,
+                SUM(CASE WHEN status='accepted' THEN 1 ELSE 0 END) accepted_total
+                FROM segments WHERE job_id=?""",
                 (job_id,),
+            ).fetchone()
+            total = int(
+                connection.execute(
+                    f"SELECT COUNT(*) FROM segments WHERE job_id=? AND status IN ({placeholders})",
+                    (job_id, *statuses),
+                ).fetchone()[0]
+            )
+            rows = connection.execute(
+                f"""SELECT s.*, c.title chapter_title FROM segments s
+                JOIN chapters c ON c.id=s.chapter_id
+                WHERE s.job_id=? AND s.status IN ({placeholders})
+                ORDER BY s.global_position LIMIT ? OFFSET ?""",
+                (job_id, *statuses, page_size, offset),
             ).fetchall()
-            return [dict(row) for row in rows]
+            return {
+                "items": [dict(row) for row in rows],
+                "page": page,
+                "page_size": page_size,
+                "pages": (total + page_size - 1) // page_size,
+                "total": total,
+                "review_total": int(counts["review_total"] or 0),
+                "accepted_total": int(counts["accepted_total"] or 0),
+            }
 
     def get_voice(self, voice_id: str) -> dict[str, Any] | None:
         with self.connection() as connection:
@@ -399,6 +427,7 @@ class Database:
                     WHERE job_id=? AND status IN ('completed','accepted')) WHERE id=?""",
                 (utc_now(), row["job_id"], row["job_id"], row["job_id"]),
             )
+            connection.execute("DELETE FROM outputs WHERE job_id=?", (row["job_id"],))
             return str(row["job_id"])
 
     def accept_segment(self, segment_id: str) -> str:
@@ -422,6 +451,31 @@ class Database:
                     WHERE job_id=? AND status IN ('completed','accepted')) WHERE id=?""",
                 (utc_now(), row["job_id"], row["job_id"], row["job_id"]),
             )
+            return str(row["job_id"])
+
+    def reopen_segment(self, segment_id: str) -> str:
+        now = utc_now()
+        with self.transaction() as connection:
+            row = connection.execute(
+                "SELECT job_id,status FROM segments WHERE id=?", (segment_id,)
+            ).fetchone()
+            if row is None:
+                raise KeyError(segment_id)
+            if row["status"] != SegmentStatus.ACCEPTED:
+                raise ValueError("只有已人工接受的片段可以撤销")
+            connection.execute(
+                """UPDATE segments SET status='needs_review',
+                error='已撤销人工接受；可试听、修改或重新生成',updated_at=? WHERE id=?""",
+                (now, segment_id),
+            )
+            connection.execute(
+                """UPDATE jobs SET status='failed',error='有片段撤销了人工接受，需要重新处理',
+                updated_at=?,finished_at=?,generated_duration_seconds=(
+                    SELECT COALESCE(SUM(duration_seconds),0) FROM segments
+                    WHERE job_id=? AND status IN ('completed','accepted')) WHERE id=?""",
+                (now, now, row["job_id"], row["job_id"]),
+            )
+            connection.execute("DELETE FROM outputs WHERE job_id=?", (row["job_id"],))
             return str(row["job_id"])
 
     def request_action(self, job_id: str, action: str) -> str:

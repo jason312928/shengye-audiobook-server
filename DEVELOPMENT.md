@@ -44,7 +44,7 @@ Vite 将 `/api` 代理到 `127.0.0.1:8787`。
 
 音频集成测试必须在服务器 FFmpeg 版本上运行，并使用 `ffprobe -show_streams -show_format -show_chapters` 验证。
 
-当前基线为 25 项后端测试（其中 FFmpeg 条件测试可跳过）；前端必须同时通过 ESLint、TypeScript 构建和生产依赖审计。升级 Web 框架、multipart 解析器或 Qwen 依赖后，还必须在服务器重新执行一次真实 multipart 上传、TTS/ASR 推理和容器内 `pip check`。
+当前基线为 32 项后端测试（其中 FFmpeg 条件测试可跳过）；前端必须同时通过 TypeScript/Vite 生产构建和生产依赖审计。升级 Web 框架、multipart 解析器或 Qwen 依赖后，还必须在服务器重新执行一次真实 multipart 上传、TTS/ASR 推理和容器内 `pip check`。
 
 ## 添加模型适配器
 

@@ -83,11 +83,22 @@ export interface ReviewSegment {
   id: string;
   global_position: number;
   chapter_title: string;
+  source_text: string;
   model_text: string;
-  status: "failed" | "needs_review";
+  status: "failed" | "needs_review" | "accepted";
   error?: string;
   audio_path?: string;
   asr_text?: string;
   similarity?: number;
   attempts: number;
+}
+
+export interface ReviewPage {
+  items: ReviewSegment[];
+  page: number;
+  page_size: number;
+  pages: number;
+  total: number;
+  review_total: number;
+  accepted_total: number;
 }

@@ -120,3 +120,28 @@ def test_assembled_chapter_uses_container_duration(
     job = database.get_job(job_id)
     assert job is not None
     assert job["chapters"][0]["duration_seconds"] == pytest.approx(12.34)
+
+
+def test_review_pagination_and_reopen_accepted_segment(
+    settings: Settings, database: Database
+) -> None:
+    job_id = create_text_job(settings, database)
+    segment = database.chapter_segments(job_id)[0]
+    audio_path = settings.jobs_dir / job_id / "segments" / "accepted.flac"
+    audio_path.write_bytes(b"placeholder")
+    database.complete_segment(
+        segment["id"],
+        audio_path=audio_path,
+        duration_seconds=1.0,
+        generation_seconds=1.0,
+        validation={"duration_seconds": 1.0},
+    )
+    database.accept_segment(segment["id"])
+
+    accepted = database.list_review_segments(job_id, view="accepted")
+    assert accepted["total"] == 1
+    assert accepted["items"][0]["status"] == "accepted"
+    database.reopen_segment(segment["id"])
+    review = database.list_review_segments(job_id)
+    assert review["review_total"] == 1
+    assert review["items"][0]["status"] == "needs_review"

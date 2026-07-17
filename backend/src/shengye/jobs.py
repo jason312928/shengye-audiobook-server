@@ -20,7 +20,7 @@ from shengye.fingerprints import (
 )
 from shengye.parsers import parse_book
 from shengye.security import sanitize_filename, sha256_file, validate_upload
-from shengye.text import segment_chapter
+from shengye.text import prepare_tts_text, segment_chapter
 
 
 class JobService:
@@ -118,13 +118,14 @@ class JobService:
                 paragraph_pause_ms=options.pause_paragraph_ms,
             )
             for draft in drafts:
+                model_text = prepare_tts_text(draft.text)
                 input_hash = hashlib.sha256(
                     json.dumps(
                         {
-                            "text": draft.text,
+                            "text": model_text,
                             "generation": generation_fingerprint,
                             "options": options.model_dump(mode="json"),
-                            "normalizer": "v1",
+                            "normalizer": "v2-layout-aware",
                             "cache_schema": CACHE_SCHEMA_VERSION,
                         },
                         ensure_ascii=False,
@@ -140,7 +141,7 @@ class JobService:
                         "position": draft.position,
                         "global_position": global_position,
                         "source_text": draft.text,
-                        "model_text": draft.text,
+                        "model_text": model_text,
                         "pause_after_ms": draft.pause_after_ms,
                         "input_hash": input_hash,
                         "updated_at": utc_now(),

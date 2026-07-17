@@ -20,12 +20,21 @@ export function usePolling<T>(loader: () => Promise<T>, intervalMs: number, depe
   }, []);
 
   useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), intervalMs);
-    return () => window.clearInterval(timer);
+    let active = true;
+    let timer: number | undefined;
+    setData(null);
+    setLoading(true);
+    const tick = async () => {
+      await refresh();
+      if (active) timer = window.setTimeout(() => void tick(), intervalMs);
+    };
+    void tick();
+    return () => {
+      active = false;
+      if (timer != null) window.clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refresh, intervalMs, ...dependencies]);
 
   return { data, error, loading, refresh };
 }
-

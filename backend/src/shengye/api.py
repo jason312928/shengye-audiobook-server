@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
-from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -22,6 +22,7 @@ from shengye.db import Database
 from shengye.domain import GenerationOptions, HealthComponent, HealthResponse, JobDetail, JobSummary
 from shengye.jobs import JobService
 from shengye.security import UploadSecurityError, ensure_within, sanitize_filename
+from shengye.text import is_speakable_text, prepare_tts_text
 
 PRESET_VOICES = [
     {
@@ -296,20 +297,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return cast(list[dict[str, Any]], row["recent_events"])
 
     @app.get("/api/jobs/{job_id}/segments/review")
-    def review_segments(job_id: str) -> list[dict[str, Any]]:
-        return database.list_review_segments(job_id)
+    def review_segments(
+        job_id: str,
+        page: Annotated[int, Query(ge=1)] = 1,
+        page_size: Annotated[int, Query(ge=1, le=50)] = 10,
+        view: Literal["review", "accepted"] = "review",
+    ) -> dict[str, Any]:
+        if database.get_job(job_id) is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        return database.list_review_segments(
+            job_id, page=page, page_size=page_size, view=view
+        )
 
     @app.patch("/api/segments/{segment_id}/regenerate")
     def regenerate_segment(
-        segment_id: str, text: Annotated[str, Body(embed=True, min_length=1, max_length=5000)]
+        segment_id: str, text: Annotated[str, Body(embed=True, max_length=5000)] = ""
     ) -> dict[str, str]:
         current = database.get_segment(segment_id)
         if current is None:
             raise HTTPException(status_code=404, detail="片段不存在")
-        new_hash = hashlib.sha256(f"{current['input_hash']}\0{text}".encode()).hexdigest()
-        job_id = database.update_segment_text(segment_id, text, new_hash)
+        prepared = prepare_tts_text(text)
+        new_hash = hashlib.sha256(
+            (
+                f"manual-v2\0{current['job_id']}\0{current['global_position']}\0"
+                f"{current['source_text']}\0{prepared}"
+            ).encode()
+        ).hexdigest()
+        job_id = database.update_segment_text(segment_id, prepared, new_hash)
+        action = "改为纯停顿并重新排队" if not is_speakable_text(prepared) else "已修改并重新排队"
         database.event(
-            job_id, f"片段 {current['global_position']} 已修改并重新排队", category="job"
+            job_id, f"片段 {current['global_position']} {action}", category="job"
         )
         return {"status": "queued"}
 
@@ -319,6 +336,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             job_id = database.accept_segment(segment_id)
             database.event(job_id, "人工接受当前片段", category="quality")
             return {"status": "accepted"}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="片段不存在") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/segments/{segment_id}/reopen")
+    def reopen_segment(segment_id: str) -> dict[str, str]:
+        try:
+            job_id = database.reopen_segment(segment_id)
+            database.event(job_id, "已撤销人工接受，片段重新进入复核", category="quality")
+            return {"status": "needs_review"}
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="片段不存在") from exc
         except ValueError as exc:

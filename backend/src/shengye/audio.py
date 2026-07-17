@@ -7,11 +7,28 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, cast
 
+import numpy as np
+import soundfile as sf
+
 from shengye.config import Settings
 
 
 class AudioProcessingError(RuntimeError):
     pass
+
+
+def write_silence(destination: Path, milliseconds: int = 40) -> float:
+    sample_rate = 24_000
+    duration = max(milliseconds, 20) / 1000
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(
+        destination,
+        np.zeros(max(1, round(sample_rate * duration)), dtype=np.float32),
+        sample_rate,
+        format="FLAC",
+        subtype="PCM_16",
+    )
+    return duration
 
 
 def run_command(arguments: list[str], *, timeout: int = 3600) -> subprocess.CompletedProcess[str]:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -153,3 +154,26 @@ def test_failed_segment_does_not_stop_remaining_segments(
     assert job is not None
     assert job["status"] == "failed"
     assert "需要人工复核" in job["error"]
+
+
+def test_non_speech_segment_becomes_silence_without_tts_or_asr(
+    settings: Settings, database: Database
+) -> None:
+    staged = settings.staging_dir / "filler.txt"
+    staged.write_text("________________________________", encoding="utf-8")
+    job_id = JobService(settings, database).create_from_staged(
+        staged, "filler.txt", GenerationOptions(quality="high")
+    )
+    fake_tts = FakeTTS()
+    worker = Worker(settings, database, fake_tts)
+    small = TextASR("不应调用")
+    worker.asr = small  # type: ignore[assignment]
+
+    assert worker.process_once()
+    segment = database.chapter_segments(job_id)[0]
+    assert segment["status"] == "completed"
+    assert segment["model_text"] == ""
+    assert segment["generation_seconds"] == 0
+    assert fake_tts.seeds == []
+    assert small.calls == 0
+    assert json.loads(segment["validation_json"])["skipped_tts"] is True

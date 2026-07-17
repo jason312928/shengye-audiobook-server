@@ -9,7 +9,7 @@ from typing import Any
 
 from shengye.security import sha256_file
 
-CACHE_SCHEMA_VERSION = "segment-v2"
+CACHE_SCHEMA_VERSION = "segment-v3"
 VOICE_PROMPT_VERSION = "voice-prompt-v1"
 DESIGN_CLONE_VERSION = "design-clone-v1"
 

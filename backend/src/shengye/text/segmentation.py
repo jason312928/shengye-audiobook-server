@@ -124,16 +124,23 @@ def segment_chapter(
         units: list[str] = []
         for sentence in _sentence_units(paragraph):
             units.extend(_split_oversized(sentence, max_chars))
-        for unit in units:
-            if current and current_length + len(unit) > max_chars:
-                flush(sentence_pause_ms)
+        for unit_index, unit in enumerate(units):
+            at_paragraph_start = unit_index == 0
+            separator = "\n\n" if at_paragraph_start and current else ""
+            if current and current_length + len(separator) + len(unit) > max_chars:
+                flush(paragraph_pause_ms if at_paragraph_start else sentence_pause_ms)
+                separator = ""
+            if separator:
+                current.append(separator)
+                current_length += len(separator)
             current.append(unit)
             current_length += len(unit)
             if current_length >= target_chars:
-                flush(sentence_pause_ms)
-        if current:
-            pause = (
-                paragraph_pause_ms if paragraph_index < len(paragraphs) - 1 else sentence_pause_ms
-            )
-            flush(pause)
+                at_paragraph_end = unit_index == len(units) - 1
+                flush(
+                    paragraph_pause_ms
+                    if at_paragraph_end and paragraph_index < len(paragraphs) - 1
+                    else sentence_pause_ms
+                )
+    flush(sentence_pause_ms)
     return result

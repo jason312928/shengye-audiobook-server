@@ -41,3 +41,34 @@ def test_epub_uses_spine_order_and_drops_hidden_content(tmp_path: Path) -> None:
     assert [chapter.title for chapter in parsed.chapters] == ["第一章", "第二章"]
     assert "隐藏文字" not in parsed.chapters[0].raw_text
     assert "不朗读" not in parsed.chapters[1].raw_text
+
+
+def test_epub_splits_multiple_toc_anchors_inside_one_spine_document(tmp_path: Path) -> None:
+    path = tmp_path / "anchored.epub"
+    book = epub.EpubBook()
+    book.set_identifier("anchors")
+    book.set_title("锚点之书")
+    book.set_language("zh")
+    combined = epub.EpubHtml(title="合并正文", file_name="combined.xhtml", lang="zh")
+    combined.content = """
+    <html><body>
+      <h1>目录</h1><p>不应归入正文的目录说明</p>
+      <p id="chapter-one"></p><h1>第一章</h1><p>第一章正文。</p>
+      <p id="chapter-two"></p><h1>第二章</h1><p>第二章正文。</p>
+    </body></html>
+    """
+    book.add_item(combined)
+    book.toc = (
+        epub.Link("combined.xhtml#chapter-one", "第一章", "one"),
+        epub.Link("combined.xhtml#chapter-two", "第二章", "two"),
+    )
+    book.spine = [combined]
+    book.add_item(epub.EpubNcx())
+    book.add_item(epub.EpubNav())
+    epub.write_epub(str(path), book)
+
+    parsed = parse_epub(path)
+    assert [chapter.title for chapter in parsed.chapters] == ["第一章", "第二章"]
+    assert "第一章正文" in parsed.chapters[0].raw_text
+    assert "第二章正文" not in parsed.chapters[0].raw_text
+    assert "不应归入正文" not in parsed.chapters[0].raw_text

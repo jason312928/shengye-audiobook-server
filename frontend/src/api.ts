@@ -1,4 +1,4 @@
-import type { HealthResponse, JobDetail, JobSummary, ReviewSegment, VoicesResponse } from "./types";
+import type { HealthResponse, JobDetail, JobSummary, ReviewPage, VoicesResponse } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
@@ -16,13 +16,15 @@ export const api = {
   createJob: (form: FormData) => request<JobDetail>("/api/jobs", { method: "POST", body: form }),
   action: (id: string, action: string) => request<{ status: string }>(`/api/jobs/${id}/${action}`, { method: "POST" }),
   deleteJob: (id: string) => request<void>(`/api/jobs/${id}`, { method: "DELETE" }),
-  reviewSegments: (id: string) => request<ReviewSegment[]>(`/api/jobs/${id}/segments/review`),
+  reviewSegments: (id: string, page = 1, pageSize = 10, view: "review" | "accepted" = "review") =>
+    request<ReviewPage>(`/api/jobs/${id}/segments/review?page=${page}&page_size=${pageSize}&view=${view}`),
   regenerateSegment: (id: string, text: string) => request<{ status: string }>(`/api/segments/${id}/regenerate`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
   }),
   acceptSegment: (id: string) => request<{ status: string }>(`/api/segments/${id}/accept`, { method: "POST" }),
+  reopenSegment: (id: string) => request<{ status: string }>(`/api/segments/${id}/reopen`, { method: "POST" }),
   voices: () => request<VoicesResponse>("/api/voices"),
   createVoice: (form: FormData) => request<unknown>("/api/voices", { method: "POST", body: form }),
   deleteVoice: (id: string) => request<void>(`/api/voices/${id}`, { method: "DELETE" }),
