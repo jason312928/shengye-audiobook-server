@@ -15,13 +15,29 @@ class FakeTTS:
     model_id = "fake/model"
     load_seconds = 0.01
 
+    def __init__(self) -> None:
+        self.seeds: list[int] = []
+
+    def prepare_job(
+        self,
+        job_id: str,
+        work_dir: Path,
+        anchor_text: str,
+        options: GenerationOptions,
+        voice: dict[str, object] | None,
+    ) -> None:
+        return None
+
     def synthesize(
         self,
         text: str,
         destination: Path,
         options: GenerationOptions,
         voice: dict[str, object] | None,
+        *,
+        job_id: str,
     ) -> tuple[int, float]:
+        self.seeds.append(options.seed)
         sample_rate = 24000
         duration = max(1.0, len(text) / 5)
         samples = np.arange(int(sample_rate * duration))
@@ -34,6 +50,16 @@ class FakeTTS:
 class FakeASR:
     def transcribe(self, path: Path, language: str) -> str:
         return "完全不同的内容"
+
+
+class TextASR:
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.calls = 0
+
+    def transcribe(self, path: Path, language: str) -> str:
+        self.calls += 1
+        return self.text
 
 
 def test_worker_generates_and_validates_segment(settings: Settings, database: Database) -> None:
@@ -54,7 +80,7 @@ def test_worker_generates_and_validates_segment(settings: Settings, database: Da
     assert segment["status"] == "completed"
 
 
-def test_quality_failure_preserves_audio_for_review(
+def test_quality_failure_retries_and_preserves_audio_for_review(
     settings: Settings, database: Database
 ) -> None:
     staged = settings.staging_dir / "review.txt"
@@ -62,12 +88,68 @@ def test_quality_failure_preserves_audio_for_review(
     job_id = JobService(settings, database).create_from_staged(
         staged, "review.txt", GenerationOptions(quality="high")
     )
-    worker = Worker(settings, database, FakeTTS())
+    fake_tts = FakeTTS()
+    worker = Worker(settings, database, fake_tts)
     worker.asr = FakeASR()  # type: ignore[assignment]
+    worker.asr_medium = FakeASR()
+    assert worker.process_once()
+    assert worker.process_once()
     assert worker.process_once()
     segment = database.chapter_segments(job_id)[0]
     assert segment["status"] == "needs_review"
-    assert segment["attempts"] == 1
+    assert segment["attempts"] == 3
+    assert fake_tts.seeds == [42, 43, 44]
     assert Path(segment["audio_path"]).is_file()
     assert segment["asr_text"] == "完全不同的内容"
     assert segment["similarity"] < 0.72
+
+
+def test_small_failure_escalates_to_medium_once(
+    settings: Settings, database: Database
+) -> None:
+    staged = settings.staging_dir / "tiered-asr.txt"
+    staged.write_text("第一章\n这是用于验证分级语音识别复检的完整文本。", encoding="utf-8")
+    job_id = JobService(settings, database).create_from_staged(
+        staged, "tiered-asr.txt", GenerationOptions(quality="high")
+    )
+    expected = str(database.chapter_segments(job_id)[0]["model_text"])
+    worker = Worker(settings, database, FakeTTS())
+    small = TextASR("完全不同的内容")
+    medium = TextASR(expected)
+    worker.asr = small  # type: ignore[assignment]
+    worker.asr_medium = medium
+
+    assert worker.process_once()
+    segment = database.chapter_segments(job_id)[0]
+    assert segment["status"] == "completed"
+    assert small.calls == 1
+    assert medium.calls == 1
+    assert segment["asr_text"] == expected
+
+
+def test_failed_segment_does_not_stop_remaining_segments(
+    settings: Settings, database: Database
+) -> None:
+    staged = settings.staging_dir / "continue.txt"
+    staged.write_text(
+        "章节\n" + ("这是用于验证失败后继续生成其他片段的长文本。" * 30),
+        encoding="utf-8",
+    )
+    job_id = JobService(settings, database).create_from_staged(
+        staged,
+        "continue.txt",
+        GenerationOptions(quality="high", segment_target_chars=80, segment_max_chars=120),
+    )
+    worker = Worker(settings, database, FakeTTS())
+    worker.asr = FakeASR()  # type: ignore[assignment]
+    worker.asr_medium = FakeASR()
+    while worker.process_once():
+        pass
+    segments = database.chapter_segments(job_id)
+    assert len(segments) > 1
+    assert all(item["status"] == "needs_review" for item in segments)
+    assert all(item["attempts"] == 3 for item in segments)
+    job = database.get_job(job_id)
+    assert job is not None
+    assert job["status"] == "failed"
+    assert "需要人工复核" in job["error"]

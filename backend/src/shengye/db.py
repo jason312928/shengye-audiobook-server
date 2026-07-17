@@ -491,17 +491,35 @@ class Database:
                 )
             segment = connection.execute(
                 """SELECT s.*, j.options_json, j.work_dir, j.language, j.title, j.author, j.cover_path,
-                    c.title chapter_title, c.position chapter_position
+                    c.title chapter_title, c.position chapter_position,
+                    (SELECT anchor.model_text FROM segments anchor WHERE anchor.job_id=j.id
+                     ORDER BY LENGTH(anchor.model_text) DESC, anchor.global_position LIMIT 1)
+                    AS voice_anchor_text
                 FROM segments s JOIN jobs j ON j.id=s.job_id JOIN chapters c ON c.id=s.chapter_id
                 WHERE s.job_id=? AND s.status='pending' ORDER BY s.global_position LIMIT 1""",
                 (job["id"],),
             ).fetchone()
             if segment is None:
-                incomplete = connection.execute(
-                    """SELECT COUNT(*) FROM segments
-                    WHERE job_id=? AND status NOT IN ('completed','accepted')""",
+                counts = connection.execute(
+                    """SELECT
+                    SUM(CASE WHEN status NOT IN ('completed','accepted') THEN 1 ELSE 0 END) incomplete,
+                    SUM(CASE WHEN status='processing' THEN 1 ELSE 0 END) processing,
+                    SUM(CASE WHEN status IN ('failed','needs_review') THEN 1 ELSE 0 END) review
+                    FROM segments WHERE job_id=?""",
                     (job["id"],),
-                ).fetchone()[0]
+                ).fetchone()
+                incomplete = int(counts["incomplete"] or 0)
+                processing = int(counts["processing"] or 0)
+                review = int(counts["review"] or 0)
+                if processing:
+                    return None
+                if review and review == incomplete:
+                    message = f"{review} 个片段需要人工复核；其余片段已继续生成"
+                    connection.execute(
+                        "UPDATE jobs SET status='failed',error=?,updated_at=?,finished_at=? WHERE id=?",
+                        (message, now, now, job["id"]),
+                    )
+                    return None
                 if incomplete:
                     return None
                 return {"job_complete": True, **dict(job)}
@@ -514,8 +532,9 @@ class Database:
     def cache_hit(self, input_hash: str) -> dict[str, Any] | None:
         with self.connection() as connection:
             row = connection.execute(
-                """SELECT audio_path,duration_seconds,validation_json FROM segments
+                """SELECT audio_path,duration_seconds,validation_json,asr_text,similarity FROM segments
                 WHERE input_hash=? AND status IN ('completed','accepted') AND audio_path IS NOT NULL
+                AND attempts=1
                 ORDER BY updated_at DESC LIMIT 1""",
                 (input_hash,),
             ).fetchone()
@@ -606,11 +625,9 @@ class Database:
                 f"UPDATE segments SET {','.join(updates)} WHERE id=?",
                 values,
             )
-            if not retry:
-                connection.execute(
-                    "UPDATE jobs SET status='failed',error=?,updated_at=? WHERE id=?",
-                    (error[:2000], utc_now(), row["job_id"]),
-                )
+            connection.execute(
+                "UPDATE jobs SET updated_at=? WHERE id=?", (utc_now(), row["job_id"])
+            )
 
     def mark_action_boundary(self, job_id: str) -> str | None:
         with self.transaction() as connection:

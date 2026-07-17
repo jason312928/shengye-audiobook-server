@@ -6,6 +6,9 @@ import shutil
 import signal
 import threading
 import time
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -13,14 +16,33 @@ from shengye.audio import assemble_job
 from shengye.config import Settings, get_settings
 from shengye.db import Database
 from shengye.domain import GenerationOptions, JobStatus, QualityMode, SegmentStatus
-from shengye.quality import (
-    ASRValidator,
-    AudioValidationError,
-    normalized_similarity,
-    validate_audio,
-)
+from shengye.fingerprints import VOICE_PROMPT_VERSION, model_revision, package_version
+from shengye.quality import ASRValidator, assess_transcript, validate_audio
 from shengye.tts.base import TTSAdapter
 from shengye.tts.qwen import QwenTTSAdapter
+
+
+@dataclass(slots=True)
+class PendingValidation:
+    segment_id: str
+    job_id: str
+    global_position: int
+    target: Path
+    text: str
+    language: str
+    attempt: int
+    generation_seconds: float
+    validation: dict[str, Any]
+
+
+@dataclass(slots=True)
+class ValidationOutcome:
+    pending: PendingValidation
+    passed: bool
+    validation: dict[str, Any]
+    asr_text: str | None
+    similarity: float | None
+    error: str | None = None
 
 
 class Worker:
@@ -28,8 +50,22 @@ class Worker:
         self.settings = settings
         self.database = database
         self.tts = tts
-        self.asr = ASRValidator(settings.asr_model, settings.asr_device, settings.asr_compute_type)
+        self.asr = ASRValidator(
+            settings.asr_model,
+            settings.asr_device,
+            settings.asr_compute_type,
+            cpu_threads=settings.asr_cpu_threads,
+            beam_size=settings.asr_small_beam_size,
+        )
+        self.asr_medium: Any = ASRValidator(
+            settings.asr_model_medium,
+            settings.asr_device,
+            settings.asr_compute_type,
+            cpu_threads=settings.asr_cpu_threads,
+            beam_size=settings.asr_medium_beam_size,
+        )
         self.stop_event = threading.Event()
+        self._last_disk_warning_at = 0.0
 
     def recover(self) -> None:
         count = self.database.recover_interrupted()
@@ -48,16 +84,62 @@ class Worker:
             daemon=True,
         )
         heartbeat_thread.start()
+        if once:
+            try:
+                self.process_once()
+            finally:
+                heartbeat_stop.set()
+                heartbeat_thread.join(timeout=3)
+            return
+
+        pending_futures: deque[Future[ValidationOutcome]] = deque()
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="shengye-asr")
         try:
             while not self.stop_event.is_set():
-                worked = self.process_once()
-                if once:
-                    return
+                if not self._has_disk_space():
+                    self.stop_event.wait(max(30.0, self.settings.worker_poll_seconds))
+                    continue
+                worked = self._drain_validations(pending_futures)
+                while (
+                    not self.stop_event.is_set()
+                    and len(pending_futures) < self.settings.pipeline_depth
+                ):
+                    item = self.database.claim_next_segment()
+                    if item is None:
+                        break
+                    worked = True
+                    if item.get("job_complete"):
+                        self._assemble(str(item["id"]))
+                        continue
+                    pending = self._generate_segment(item)
+                    self.database.mark_action_boundary(str(item["job_id"]))
+                    if pending is not None:
+                        pending_futures.append(executor.submit(self._validate_with_asr, pending))
                 if not worked:
-                    self.stop_event.wait(self.settings.worker_poll_seconds)
+                    if pending_futures:
+                        try:
+                            outcome = pending_futures[0].result(
+                                timeout=self.settings.worker_poll_seconds
+                            )
+                        except TimeoutError:
+                            continue
+                        pending_futures.popleft()
+                        self._finalize_validation(outcome)
+                    else:
+                        self.stop_event.wait(self.settings.worker_poll_seconds)
         finally:
+            executor.shutdown(wait=True, cancel_futures=False)
+            while pending_futures:
+                self._finalize_validation(pending_futures.popleft().result())
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=3)
+
+    def _drain_validations(self, futures: deque[Future[ValidationOutcome]]) -> bool:
+        worked = False
+        while futures and futures[0].done():
+            self._finalize_validation(futures.popleft().result())
+            worked = True
+        return worked
 
     def _heartbeat_loop(self, stop_event: threading.Event) -> None:
         interval = min(2.0, max(0.5, self.settings.worker_poll_seconds))
@@ -75,6 +157,11 @@ class Worker:
                     "model_id": self.tts.model_id,
                     "model_load_seconds": self.tts.load_seconds,
                     "device": self.settings.tts_device,
+                    "pipeline_depth": self.settings.pipeline_depth,
+                    "asr_small": self.settings.asr_model,
+                    "asr_medium": self.settings.asr_model_medium,
+                    "asr_small_beam_size": self.settings.asr_small_beam_size,
+                    "asr_medium_beam_size": self.settings.asr_medium_beam_size,
                 },
                 ensure_ascii=False,
             ),
@@ -83,10 +170,7 @@ class Worker:
         temporary.replace(path)
 
     def process_once(self) -> bool:
-        if shutil.disk_usage(self.settings.data_dir).free < 2 * 1024**3:
-            self.database.event(
-                None, "磁盘剩余不足 2 GiB，worker 暂停领取任务", level="error", category="worker"
-            )
+        if not self._has_disk_space():
             return False
         item = self.database.claim_next_segment()
         if item is None:
@@ -94,103 +178,307 @@ class Worker:
         if item.get("job_complete"):
             self._assemble(str(item["id"]))
             return True
-        self._process_segment(item)
+        pending = self._generate_segment(item)
+        if pending is not None:
+            self._finalize_validation(self._validate_with_asr(pending))
         self.database.mark_action_boundary(str(item["job_id"]))
         return True
 
-    def _process_segment(self, item: dict[str, object]) -> None:
+    def _has_disk_space(self) -> bool:
+        if shutil.disk_usage(self.settings.data_dir).free >= 2 * 1024**3:
+            return True
+        now = time.monotonic()
+        if now - self._last_disk_warning_at >= 60:
+            self.database.event(
+                None,
+                "磁盘剩余不足 2 GiB，worker 暂停领取任务",
+                level="error",
+                category="worker",
+            )
+            self._last_disk_warning_at = now
+        return False
+
+    def _generate_segment(self, item: dict[str, object]) -> PendingValidation | None:
         segment_id = str(item["id"])
         job_id = str(item["job_id"])
-        options = GenerationOptions.model_validate_json(str(item["options_json"]))
+        base_options = GenerationOptions.model_validate_json(str(item["options_json"]))
+        attempt = int(str(item["attempts"])) + 1
+        effective_seed = (base_options.seed + attempt - 1) % (2**31)
+        options = base_options.model_copy(update={"seed": effective_seed})
         global_position = int(str(item["global_position"]))
         target = Path(str(item["work_dir"])) / "segments" / f"{global_position:08d}.flac"
-        cache = self.database.cache_hit(str(item["input_hash"]))
-        if cache:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                target.hardlink_to(Path(str(cache["audio_path"])))
-            except OSError:
-                shutil.copy2(str(cache["audio_path"]), target)
-            self.database.complete_segment(
-                segment_id,
-                audio_path=target,
-                duration_seconds=float(cache["duration_seconds"]),
-                generation_seconds=0,
-                validation=json.loads(str(cache["validation_json"] or "{}")),
-            )
-            self.database.event(
-                job_id, f"片段 {item['global_position']} 命中缓存", category="cache"
-            )
-            return
+
+        if attempt == 1:
+            cache = self.database.cache_hit(str(item["input_hash"]))
+            if cache:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    target.hardlink_to(Path(str(cache["audio_path"])))
+                except OSError:
+                    shutil.copy2(str(cache["audio_path"]), target)
+                cache_validation = json.loads(str(cache["validation_json"] or "{}"))
+                cache_validation["cache_hit"] = True
+                self.database.complete_segment(
+                    segment_id,
+                    audio_path=target,
+                    duration_seconds=float(cache["duration_seconds"]),
+                    generation_seconds=0,
+                    validation=cache_validation,
+                    asr_text=cache.get("asr_text"),
+                    similarity=cache.get("similarity"),
+                )
+                self.database.event(
+                    job_id, f"片段 {global_position} 命中严格指纹缓存", category="cache"
+                )
+                return None
+
         voice = self.database.get_voice(options.voice_id) if options.voice_id else None
         generation_seconds: float | None = None
         validation: dict[str, Any] | None = None
-        asr_text: str | None = None
-        similarity: float | None = None
         try:
+            prepare = getattr(self.tts, "prepare_job", None)
+            if prepare is not None:
+                prepare(
+                    job_id,
+                    Path(str(item["work_dir"])),
+                    str(item.get("voice_anchor_text") or item["model_text"]),
+                    options,
+                    voice,
+                )
             _, generation_seconds = self.tts.synthesize(
-                str(item["model_text"]), target, options, voice
+                str(item["model_text"]),
+                target,
+                options,
+                voice,
+                job_id=job_id,
             )
             validation = validate_audio(target, str(item["model_text"]))
+            validation.update(
+                {
+                    "attempt": attempt,
+                    "effective_seed": effective_seed,
+                    "generation_parameters": options.model_dump(mode="json"),
+                    "tts_model": self.tts.model_id,
+                    "tts_model_revision": model_revision(str(self.tts.model_id or "unknown")),
+                    "qwen_tts_version": package_version("qwen-tts"),
+                    "voice_prompt_version": VOICE_PROMPT_VERSION,
+                }
+            )
             should_asr = options.quality == QualityMode.HIGH or (
                 options.quality == QualityMode.STANDARD and global_position % 10 == 0
             )
             if should_asr:
-                try:
-                    asr_text = self.asr.transcribe(target, options.language)
-                    similarity = normalized_similarity(str(item["model_text"]), asr_text)
-                    validation["asr_similarity"] = similarity
-                    if similarity < 0.72:
-                        raise AudioValidationError(f"ASR 相似度过低：{similarity:.3f}")
-                except ImportError:
-                    validation["asr_skipped"] = "faster-whisper 未安装"
-            validation_path = (
-                Path(str(item["work_dir"])) / "validation" / f"{global_position:08d}.json"
-            )
-            validation_path.write_text(
-                json.dumps(validation, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
+                return PendingValidation(
+                    segment_id=segment_id,
+                    job_id=job_id,
+                    global_position=global_position,
+                    target=target,
+                    text=str(item["model_text"]),
+                    language=options.language,
+                    attempt=attempt,
+                    generation_seconds=generation_seconds,
+                    validation=validation,
+                )
+            self._write_validation(Path(str(item["work_dir"])), global_position, validation)
             self.database.complete_segment(
                 segment_id,
                 audio_path=target,
                 duration_seconds=float(validation["duration_seconds"]),
                 generation_seconds=generation_seconds,
                 validation=validation,
-                asr_text=asr_text,
-                similarity=similarity,
             )
             self.database.event(
                 job_id,
-                f"片段 {item['global_position']} 完成",
+                f"片段 {global_position} 完成",
                 category="model",
                 data={
+                    "attempt": attempt,
+                    "effective_seed": effective_seed,
                     "generation_seconds": generation_seconds,
                     "duration_seconds": validation["duration_seconds"],
                 },
             )
         except Exception as exc:
-            current = self.database.get_segment(segment_id)
-            attempts = int(current["attempts"]) if current else self.settings.max_retries + 1
-            retry = attempts <= self.settings.max_retries and not isinstance(
-                exc, AudioValidationError
-            )
-            self.database.fail_segment(
-                segment_id,
-                str(exc),
-                retry=retry,
-                audio_path=target if target.is_file() else None,
+            self._record_failure(
+                segment_id=segment_id,
+                job_id=job_id,
+                global_position=global_position,
+                attempt=attempt,
+                error=str(exc),
+                target=target,
                 generation_seconds=generation_seconds,
                 validation=validation,
-                asr_text=asr_text,
-                similarity=similarity,
+            )
+        return None
+
+    def _validate_with_asr(self, pending: PendingValidation) -> ValidationOutcome:
+        validation = dict(pending.validation)
+        started = time.perf_counter()
+        try:
+            small_text = self.asr.transcribe(pending.target, pending.language)
+        except Exception as exc:
+            validation["asr_small_error"] = str(exc)
+            return ValidationOutcome(
+                pending,
+                False,
+                validation,
+                None,
+                None,
+                f"Small ASR 运行失败：{exc}",
+            )
+        validation["asr_small_seconds"] = time.perf_counter() - started
+        small_assessment = assess_transcript(
+            pending.text,
+            small_text,
+            accept_similarity=self.settings.asr_accept_similarity,
+            short_phonetic_similarity=self.settings.asr_short_phonetic_similarity,
+        )
+        validation["asr_small"] = {
+            "model": self.settings.asr_model,
+            "text": small_text,
+            **small_assessment,
+        }
+        if small_assessment["passed"]:
+            return ValidationOutcome(
+                pending,
+                True,
+                validation,
+                small_text,
+                float(small_assessment["effective_similarity"]),
+            )
+
+        medium_text: str | None = None
+        medium_assessment: dict[str, Any] | None = None
+        if self.settings.asr_model_medium:
+            medium_started = time.perf_counter()
+            try:
+                medium_text = str(
+                    self.asr_medium.transcribe(pending.target, pending.language)
+                )
+                medium_assessment = assess_transcript(
+                    pending.text,
+                    medium_text,
+                    accept_similarity=self.settings.asr_accept_similarity,
+                    short_phonetic_similarity=self.settings.asr_short_phonetic_similarity,
+                )
+                validation["asr_medium_seconds"] = time.perf_counter() - medium_started
+                validation["asr_medium"] = {
+                    "model": self.settings.asr_model_medium,
+                    "text": medium_text,
+                    **medium_assessment,
+                }
+                if medium_assessment["passed"]:
+                    return ValidationOutcome(
+                        pending,
+                        True,
+                        validation,
+                        medium_text,
+                        float(medium_assessment["effective_similarity"]),
+                    )
+            except Exception as exc:
+                validation["asr_medium_error"] = str(exc)
+
+        final_text = medium_text or small_text
+        final_assessment = medium_assessment or small_assessment
+        similarity = float(final_assessment["effective_similarity"])
+        return ValidationOutcome(
+            pending,
+            False,
+            validation,
+            final_text,
+            similarity,
+            f"ASR 校验未通过：字符 {final_assessment['character_similarity']:.3f}，"
+            f"拼音 {final_assessment['phonetic_similarity']:.3f}",
+        )
+
+    def _finalize_validation(self, outcome: ValidationOutcome) -> None:
+        pending = outcome.pending
+        self._write_validation(
+            pending.target.parent.parent,
+            pending.global_position,
+            outcome.validation,
+        )
+        if outcome.passed:
+            self.database.complete_segment(
+                pending.segment_id,
+                audio_path=pending.target,
+                duration_seconds=float(outcome.validation["duration_seconds"]),
+                generation_seconds=pending.generation_seconds,
+                validation=outcome.validation,
+                asr_text=outcome.asr_text,
+                similarity=outcome.similarity,
             )
             self.database.event(
-                job_id,
-                f"片段 {item['global_position']} 失败：{exc}",
-                level="warning" if retry else "error",
-                category="model",
-                data={"attempt": attempts, "will_retry": retry},
+                pending.job_id,
+                f"片段 {pending.global_position} 完成质量校验",
+                category="quality",
+                data={
+                    "attempt": pending.attempt,
+                    "similarity": outcome.similarity,
+                    "used_medium": "asr_medium" in outcome.validation,
+                },
             )
+            return
+        self._record_failure(
+            segment_id=pending.segment_id,
+            job_id=pending.job_id,
+            global_position=pending.global_position,
+            attempt=pending.attempt,
+            error=outcome.error or "ASR 校验未通过",
+            target=pending.target,
+            generation_seconds=pending.generation_seconds,
+            validation=outcome.validation,
+            asr_text=outcome.asr_text,
+            similarity=outcome.similarity,
+        )
+
+    def _record_failure(
+        self,
+        *,
+        segment_id: str,
+        job_id: str,
+        global_position: int,
+        attempt: int,
+        error: str,
+        target: Path,
+        generation_seconds: float | None,
+        validation: dict[str, Any] | None,
+        asr_text: str | None = None,
+        similarity: float | None = None,
+    ) -> None:
+        retry = attempt <= self.settings.max_retries
+        self.database.fail_segment(
+            segment_id,
+            error,
+            retry=retry,
+            audio_path=target if target.is_file() else None,
+            generation_seconds=generation_seconds,
+            validation=validation,
+            asr_text=asr_text,
+            similarity=similarity,
+        )
+        self.database.event(
+            job_id,
+            f"片段 {global_position} 第 {attempt} 次未通过：{error}",
+            level="warning" if retry else "error",
+            category="quality",
+            data={
+                "attempt": attempt,
+                "max_attempts": self.settings.max_retries + 1,
+                "will_retry": retry,
+                "continues_other_segments": not retry,
+            },
+        )
+
+    @staticmethod
+    def _write_validation(work_dir: Path, global_position: int, validation: dict[str, Any]) -> None:
+        path = work_dir / "validation" / f"{global_position:08d}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".json.partial")
+        temporary.write_text(
+            json.dumps(validation, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        temporary.replace(path)
 
     def _assemble(self, job_id: str) -> None:
         action = self.database.mark_action_boundary(job_id)

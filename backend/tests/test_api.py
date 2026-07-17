@@ -18,6 +18,9 @@ def test_api_create_and_list_job(settings: Settings) -> None:
         listed = client.get("/api/jobs")
         assert listed.status_code == 200
         assert listed.json()[0]["id"] == job["id"]
+        manifest = client.get(f"/api/jobs/{job['id']}/manifest")
+        assert manifest.status_code == 200
+        assert manifest.json()["job_id"] == job["id"]
 
 
 def test_api_rejects_disguised_binary(settings: Settings) -> None:

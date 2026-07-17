@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -54,6 +55,56 @@ def test_voice_design_uses_dedicated_model(settings: Settings, database: Databas
     assert job is not None
     manifest = Path(job["work_dir"]) / "manifest.json"
     assert settings.tts_model_design in manifest.read_text(encoding="utf-8")
+
+
+def test_clone_reference_content_is_part_of_cache_fingerprint(
+    settings: Settings, database: Database
+) -> None:
+    voice_dir = settings.voices_dir / "voice-1"
+    voice_dir.mkdir(parents=True)
+    reference = voice_dir / "reference.flac"
+    reference.write_bytes(b"first-reference-audio")
+    database.create_voice(
+        {
+            "id": "voice-1",
+            "name": "测试声音",
+            "mode": "clone",
+            "reference_audio_path": str(reference),
+            "reference_text": "这是参考文本。",
+            "language": "zh",
+            "notes": "",
+            "validation": {},
+        }
+    )
+
+    service = JobService(settings, database)
+    staged_one = settings.staging_dir / "clone-one.txt"
+    staged_one.write_text("第一章\n这是用于严格缓存测试的正文。", encoding="utf-8")
+    first_id = service.create_from_staged(
+        staged_one,
+        "clone-one.txt",
+        GenerationOptions(voice_mode="clone", voice_id="voice-1"),
+    )
+    first = database.chapter_segments(first_id)[0]
+    first_job = database.get_job(first_id)
+    assert first_job is not None
+    manifest = json.loads((Path(first_job["work_dir"]) / "manifest.json").read_text("utf-8"))
+    fingerprint = manifest["generation_fingerprint"]
+    assert fingerprint["voice"]["reference_text"] == "这是参考文本。"
+    assert len(fingerprint["voice"]["reference_audio_sha256"]) == 64
+    assert "qwen_tts_version" in fingerprint
+    assert "model_revision" in fingerprint
+
+    reference.write_bytes(b"second-reference-audio")
+    staged_two = settings.staging_dir / "clone-two.txt"
+    staged_two.write_text("第一章\n这是用于严格缓存测试的正文。", encoding="utf-8")
+    second_id = service.create_from_staged(
+        staged_two,
+        "clone-two.txt",
+        GenerationOptions(voice_mode="clone", voice_id="voice-1"),
+    )
+    second = database.chapter_segments(second_id)[0]
+    assert first["input_hash"] != second["input_hash"]
 
 
 def test_assembled_chapter_uses_container_duration(

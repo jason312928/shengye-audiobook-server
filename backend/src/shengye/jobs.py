@@ -10,6 +10,14 @@ from typing import Any
 from shengye.config import Settings
 from shengye.db import Database, utc_now
 from shengye.domain import BookData, GenerationOptions
+from shengye.fingerprints import (
+    CACHE_SCHEMA_VERSION,
+    DESIGN_CLONE_VERSION,
+    VOICE_PROMPT_VERSION,
+    model_revision,
+    package_version,
+    reference_fingerprint,
+)
 from shengye.parsers import parse_book
 from shengye.security import sanitize_filename, sha256_file, validate_upload
 from shengye.text import segment_chapter
@@ -81,7 +89,7 @@ class JobService:
         chapter_records: list[dict[str, Any]] = []
         segment_records: list[dict[str, Any]] = []
         global_position = 0
-        voice_fingerprint = self._voice_fingerprint(options)
+        generation_fingerprint = self._generation_fingerprint(options)
         for chapter in book.chapters:
             chapter_id = str(uuid.uuid4())
             raw_path = text_dir / f"{chapter.position:04d}-raw.txt"
@@ -114,10 +122,10 @@ class JobService:
                     json.dumps(
                         {
                             "text": draft.text,
-                            "voice": voice_fingerprint,
-                            "model": self._model_id(options),
+                            "generation": generation_fingerprint,
                             "options": options.model_dump(mode="json"),
                             "normalizer": "v1",
+                            "cache_schema": CACHE_SCHEMA_VERSION,
                         },
                         ensure_ascii=False,
                         sort_keys=True,
@@ -149,6 +157,7 @@ class JobService:
             "book": book.model_dump(mode="json", exclude={"cover_bytes"}),
             "options": options.model_dump(mode="json"),
             "model_id": self._model_id(options),
+            "generation_fingerprint": generation_fingerprint,
             "created_at": utc_now(),
             "segment_count": len(segment_records),
         }
@@ -182,9 +191,39 @@ class JobService:
             return self.settings.tts_model_design
         return self.settings.tts_model_preset
 
-    def _voice_fingerprint(self, options: GenerationOptions) -> str:
+    def _voice_fingerprint(self, options: GenerationOptions) -> dict[str, Any]:
         if options.voice_mode == "preset":
-            return f"preset:{options.speaker}"
+            return {"mode": "preset", "speaker": options.speaker}
         if options.voice_mode == "design":
-            return f"design:{options.voice_design or ''}"
-        return f"clone:{options.voice_id or ''}"
+            return {
+                "mode": "design_then_clone",
+                "description": options.voice_design or "",
+                "prompt_version": VOICE_PROMPT_VERSION,
+                "design_clone_version": DESIGN_CLONE_VERSION,
+            }
+        voice = self.database.get_voice(options.voice_id) if options.voice_id else None
+        return {
+            "mode": "clone",
+            "voice_id": options.voice_id or "",
+            **reference_fingerprint(
+                str(voice.get("reference_audio_path"))
+                if voice and voice.get("reference_audio_path")
+                else None,
+                str(voice.get("reference_text") or "") if voice else "",
+            ),
+            "prompt_version": VOICE_PROMPT_VERSION,
+        }
+
+    def _generation_fingerprint(self, options: GenerationOptions) -> dict[str, Any]:
+        model_id = self._model_id(options)
+        result: dict[str, Any] = {
+            "cache_schema": CACHE_SCHEMA_VERSION,
+            "qwen_tts_version": package_version("qwen-tts"),
+            "model_id": model_id,
+            "model_revision": model_revision(model_id),
+            "voice": self._voice_fingerprint(options),
+        }
+        if options.voice_mode == "design":
+            result["clone_model_id"] = self.settings.tts_model_clone
+            result["clone_model_revision"] = model_revision(self.settings.tts_model_clone)
+        return result

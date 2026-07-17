@@ -345,6 +345,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         path = ensure_within(Path(row["work_dir"]), Path(output["path"]))
         return FileResponse(path, media_type="audio/mp4", filename=path.name)
 
+    @app.get("/api/jobs/{job_id}/manifest")
+    def download_manifest(job_id: str) -> FileResponse:
+        row = database.get_job(job_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        path = ensure_within(Path(row["work_dir"]), Path(row["work_dir"]) / "manifest.json")
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="生成清单不存在")
+        return FileResponse(
+            path,
+            media_type="application/json",
+            filename=f"{job_id}-manifest.json",
+        )
+
     @app.get("/api/voices")
     def list_voices() -> dict[str, Any]:
         return {"presets": PRESET_VOICES, "custom": database.list_voices()}

@@ -14,6 +14,7 @@ dependencies = [
   "fastapi==0.139.0",
   "numpy==1.26.4",
   "opencc-python-reimplemented==0.1.7",
+  "pypinyin==0.54.0",
   "pydantic-settings==2.9.1",
   "python-multipart==0.0.31",
   "soundfile==0.13.1",

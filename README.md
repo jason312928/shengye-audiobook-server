@@ -7,10 +7,12 @@
 - TXT：UTF‑8/BOM、UTF‑16 与常见中文编码检测，规范异常换行、空白和不可见字符。
 - EPUB：先检查 Zip Slip/压缩炸弹，再按 OPF spine 读取标题、作者、语言、封面和章节；过滤脚本、样式、导航及隐藏元素。
 - 中文、英文、日文的独立规范化和基于段落/句子/标点的分段，保护 URL、小数、缩写和引号。
-- 官方 Qwen3‑TTS 预设声音、VoiceDesign 适配能力和参考音频克隆。
+- 官方 Qwen3‑TTS 预设声音、参考音频克隆，以及“VoiceDesign 只设计一次、整本书锁定同一 Clone Prompt”的稳定音色模式。
 - SQLite WAL 持久任务，支持排队、暂停、继续、取消、失败重试、重启恢复和片段级人工修复。
-- 内容哈希缓存；相同文本、声音、模型版本和参数不重复推理。
-- FLAC 无损中间文件；基本音频校验、标准模式抽样 ASR、高质量模式全量 ASR。
+- 严格指纹缓存；参考音频 SHA‑256、参考文本、Prompt 版本、模型 Revision、qwen-tts 版本或任一生成参数变化都会自动失效。
+- FLAC 无损中间文件；标准模式抽样 ASR、高质量模式全量 ASR；汉字与带声调拼音双重比较，同音字不误判。
+- Whisper Small 快速初检，疑难片段才延迟加载 Medium 复检；GPU TTS 与单路 CPU ASR 有界流水运行。
+- 真实漏读、重复或推理异常最多自动生成三次，每次切换随机种子；单段最终失败不阻塞其余书稿。
 - FFmpeg 双遍 EBU R128 响度处理，最终只进行一次 AAC 编码；M4A/M4B 写入书名、作者、语言、封面和真实章节时间。
 - 系统健康接口 `/api/health` 和 OpenAPI 文档 `/docs`。
 
@@ -71,6 +73,10 @@ docker compose up -d
 - `SHENGYE_TTS_MODEL_PRESET` / `SHENGYE_TTS_MODEL_CLONE` / `SHENGYE_TTS_MODEL_DESIGN`：三个官方模型路径或标识。
 - `SHENGYE_TTS_DEVICE` / `SHENGYE_TTS_DTYPE` / `SHENGYE_TTS_ATTENTION`：设备和推理精度。
 - `SHENGYE_AAC_BITRATE`、`SHENGYE_LOUDNESS_LUFS`、`SHENGYE_TRUE_PEAK_DB`：最终音频参数。
+- `SHENGYE_ASR_MODEL` / `SHENGYE_ASR_MODEL_MEDIUM`：Small 初检和 Medium 复检模型。
+- `SHENGYE_ASR_CPU_THREADS`、`SHENGYE_ASR_SMALL_BEAM_SIZE`、`SHENGYE_ASR_MEDIUM_BEAM_SIZE`：CPU 校验并发资源和搜索宽度。
+- `SHENGYE_ASR_ACCEPT_SIMILARITY` / `SHENGYE_ASR_SHORT_PHONETIC_SIMILARITY`：字符/拼音通过阈值。
+- `SHENGYE_PIPELINE_DEPTH`：TTS→ASR 有界队列深度；15 GiB 服务器保持为 2。
 
 不要把 `.env`、数据库、书籍、参考声音、模型或生成音频提交到 Git。
 

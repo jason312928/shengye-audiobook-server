@@ -5,7 +5,7 @@ import { Icon } from "./Icon";
 
 const initialOptions: GenerationOptions = {
   voice_mode: "preset", speaker: "Vivian", language: "auto", quality: "standard", output_formats: ["m4a", "m4b"],
-  bitrate: "96k", segment_target_chars: 220, segment_max_chars: 360, pause_sentence_ms: 260,
+  bitrate: "96k", segment_target_chars: 280, segment_max_chars: 420, pause_sentence_ms: 260,
   pause_paragraph_ms: 620, pause_chapter_ms: 1200, seed: 42,
   voice_design: "沉稳、温暖、清晰的成年女声，适合文学有声书叙述，语速自然，情绪克制",
 };

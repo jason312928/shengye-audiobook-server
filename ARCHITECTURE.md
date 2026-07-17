@@ -9,7 +9,9 @@
                                       |
                                单实例后台 worker
                                       |
-                 内容哈希缓存 -> Qwen3-TTS -> FLAC -> 校验/ASR/重试
+            严格指纹缓存 -> GPU Qwen3-TTS -> FLAC -> CPU Small/Medium ASR
+                                      |                    |
+                                      +---- 有界队列(2) ----+
                                       |
                      章节无损合并 -> 全书双遍响度 -> 一次 AAC 编码
                                       |
@@ -41,11 +43,17 @@ worker 启动时把遗留 `processing` 恢复为 `pending`，把 `running/assemb
 
 ## 缓存
 
-片段 SHA‑256 包含规范化模型文本、声音配置/参考声音标识、模型 ID、完整生成参数和规范化版本。只有状态为 `completed/accepted` 且文件存在的片段可命中。模型或参数变化自然产生新哈希，避免错误复用。
+片段 SHA‑256 包含规范化模型文本、参考音频文件 SHA‑256、精确参考文本、声音/Clone Prompt 版本、模型目录 Revision、`qwen-tts` 版本、完整生成参数、规范化版本和缓存 schema。只有状态为 `completed/accepted` 且文件存在的片段可命中；缓存同时恢复 ASR 文本与相似度。网页可下载每个任务的 `manifest.json` 追溯这些输入。
 
 ## 模型常驻
 
-worker 只持有一个活动模型实例。预设、克隆、声音设计分别使用 CustomVoice、Base、VoiceDesign；类型切换时释放旧实例和 CUDA 缓存。相同类型任务不重复加载。默认只运行一个 worker，避免 22 GiB 显存争抢。未来只有基准证明并发收益时才增加 worker。
+worker 只持有一个活动 TTS 模型实例。预设使用 CustomVoice；用户参考音频使用 Base；声音设计先由 VoiceDesign 生成一次任务级参考音频，再切换 Base 并创建一次 Clone Prompt，后续所有片段复用该 Prompt。类型切换时释放旧实例和 CUDA 缓存。默认只运行一个 GPU worker，避免显存争抢。
+
+高质量模式使用一条有限流水线：GPU 在主线程生成片段 N+1，CPU 单线程执行器校验片段 N，等待队列最多 2 个。Small 使用 INT8、6 个物理核和 beam 1；仅 Small 不通过时加载 Medium，以 beam 3 复检。队列满时 GPU 自动等待，不会随书籍长度增加内存占用。
+
+## 质量判定与故障隔离
+
+ASR 同时计算简繁归一后的字符相似度和带声调拼音 token 相似度，取较高值作为有效分数。短文本若读音一致，即使 Whisper 输出同音异字也直接通过。真正疑似漏读/重复时以基础 seed、seed+1、seed+2 最多生成三次；三次仍失败进入 `needs_review`，worker 继续生成其他片段，最后统一提示人工复核。
 
 ## 恢复与局部重建
 

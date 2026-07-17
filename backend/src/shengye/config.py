@@ -33,8 +33,15 @@ class Settings(BaseSettings):
     true_peak_db: float = Field(-2.0, ge=-9, le=-0.1)
     worker_poll_seconds: float = Field(1.0, ge=0.1, le=30)
     asr_model: str = "small"
+    asr_model_medium: str = "medium"
     asr_device: Literal["cpu", "cuda"] = "cpu"
     asr_compute_type: str = "int8"
+    asr_cpu_threads: int = Field(6, ge=0, le=64)
+    asr_small_beam_size: int = Field(1, ge=1, le=10)
+    asr_medium_beam_size: int = Field(3, ge=1, le=10)
+    asr_accept_similarity: float = Field(0.78, ge=0.0, le=1.0)
+    asr_short_phonetic_similarity: float = Field(0.88, ge=0.0, le=1.0)
+    pipeline_depth: int = Field(2, ge=1, le=4)
 
     @model_validator(mode="after")
     def normalize_paths(self) -> Settings:
