@@ -2,7 +2,7 @@
 import { ref } from "vue";
 import { api } from "../api";
 import { usePolling } from "../composables/usePolling";
-import Icon from "./Icon.vue";
+import Icon from "../components/Icon.vue";
 
 const { data, error, refresh } = usePolling(api.voices, 10000);
 const open = ref(false);

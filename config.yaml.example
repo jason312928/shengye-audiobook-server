@@ -1,0 +1,83 @@
+# =============================================================================
+#  Audiobook — Controller 配置文件
+#  由 Viper 读取。也可通过 AUDIOBOOK_* 环境变量覆盖（用于容器化部署）。
+#  路径解析：
+#    - 工作目录（当前目录）下寻找 config.yaml
+#    - 找不到时回退到 /etc/audiobook/config.yaml
+#    - 仍找不到则使用本文件中的默认值
+#  保存：前端 /api/settings/runtime 提交后会写回本文件。
+# =============================================================================
+
+server:
+  # 监听地址与端口
+  host: 0.0.0.0
+  port: 8787
+
+  # 数据根目录（jobs/voices/staging/cache/db 等子目录会在启动时自动创建）
+  data_dir: /data/audiobook
+
+  # SQLite 数据库连接串。可使用 sqlite:///相对路径 或 sqlite:////绝对路径。
+  # 留空时使用 <data_dir>/db/audiobook.sqlite3
+  database_url: sqlite:////data/audiobook/db/audiobook.sqlite3
+
+  # 前端 dist 目录（静态资源）
+  static_dir: /data/projects/audiobook/frontend/dist
+
+  # HuggingFace / ModelScope 模型缓存根目录
+  model_cache: /data/models
+
+  # 上传与解压限制
+  max_upload_mb: 500
+  max_epub_files: 10000
+  max_epub_unpacked_mb: 2048
+
+task:
+  # 任务通用参数
+  default_quality: standard        # fast | standard | high
+  max_retries: 2
+  pipeline_depth: 2
+  worker_poll_seconds: 1.0
+
+  # 输出编码与响度目标
+  aac_bitrate: 96k                 # 64k | 96k | 128k
+  loudness_lufs: -18
+  true_peak_db: -2.0
+
+tts:
+  # 后端选择：local | openai | dashscope
+  backend: local
+
+  # 本地模型（local 时使用）
+  model_preset: Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
+  model_clone:  Qwen/Qwen3-TTS-12Hz-1.7B-Base
+  model_design: Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
+
+  # 本地推理参数
+  device: cuda:0
+  dtype: float16                   # float16 | bfloat16 | float32
+  attention: sdpa                  # sdpa | eager | flash_attention_2
+
+  # 远程 TTS（openai/dashscope 时使用）。API key 建议通过环境变量注入：
+  #   export AUDIOBOOK_TTS_API_KEY=...
+  # 写在本文件里的值也会被加载，但不应提交到仓库。
+  api_url: ""
+  api_key: ""
+  api_model: ""
+  api_timeout_seconds: 120
+
+asr:
+  # ASR 复核总开关
+  enabled: true
+
+  # 模型与推理参数
+  model: small
+  model_medium: medium
+  device: cpu                      # cpu | cuda
+  compute_type: int8
+  cpu_threads: 6
+  small_beam_size: 1
+  medium_beam_size: 3
+
+  # 相似度阈值
+  accept_similarity: 0.78
+  short_phonetic_similarity: 0.88

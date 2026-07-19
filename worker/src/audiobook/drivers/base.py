@@ -184,7 +184,10 @@ class BaseDriver(abc.ABC):
             LOGGER.warning("claim_task failed: %s", exc)
             self._stop_event.wait(min(5.0, self.settings.worker_poll_seconds))
             return False
-        if task is None:
+        if not task or not task.get("id") or not task.get("job_id"):
+            # Empty payload (HTTP 204) or malformed task must not
+            # trigger processing – that would send GET /api/internal/
+            # jobs/<empty> which 404s.
             return False
         ctx = TaskContext(task)
         LOGGER.info("claimed %s task %s (job=%s)", ctx.kind, ctx.id, ctx.job_id)

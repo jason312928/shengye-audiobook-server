@@ -10,6 +10,17 @@ import "encoding/json"
 
 // Job mirrors the `jobs` table. Timestamps are RFC3339Nano strings to
 // stay compatible with the existing Python worker.
+//
+// Note on `default` tags: the live SQLite database was originally
+// created by the Python worker *before* schema.sql added DEFAULT
+// clauses. The columns are still NOT NULL but lack DEFAULTs. glebarez/
+// sqlite's migrator rewrites tables with a buggy `INSERT INTO __temp
+// SELECT ...` whenever a declared `default` differs from the live
+// schema, so we intentionally keep the model's `default` tags empty
+// for columns the legacy DB did not DEFAULT. Business code always
+// writes these fields explicitly, so the missing DEFAULTs are
+// harmless. If/when a fresh DB is created from schema.sql, GORM's
+// generated CREATE TABLE still matches the Go model (NOT NULL only).
 type Job struct {
 	ID                       string  `gorm:"column:id;primaryKey"`
 	Status                   string  `gorm:"column:status;not null;index:idx_jobs_status_created,priority:1"`
@@ -17,9 +28,9 @@ type Job struct {
 	SourceSHA256             string  `gorm:"column:source_sha256;not null"`
 	SourceKind               string  `gorm:"column:source_kind;not null"`
 	Title                    string  `gorm:"column:title;not null"`
-	Author                   string  `gorm:"column:author;not null;default:''"`
-	Language                 string  `gorm:"column:language;not null;default:'auto'"`
-	Description              string  `gorm:"column:description;not null;default:''"`
+	Author                   string  `gorm:"column:author;not null"`
+	Language                 string  `gorm:"column:language;not null"`
+	Description              string  `gorm:"column:description;not null"`
 	CoverPath                *string `gorm:"column:cover_path"`
 	OptionsJSON              string  `gorm:"column:options_json;not null"`
 	WorkDir                  string  `gorm:"column:work_dir;not null"`
@@ -28,10 +39,10 @@ type Job struct {
 	StartedAt                *string `gorm:"column:started_at"`
 	FinishedAt               *string `gorm:"column:finished_at"`
 	Error                    *string `gorm:"column:error"`
-	RetryCount               int     `gorm:"column:retry_count;not null;default:0"`
-	GeneratedDurationSeconds float64 `gorm:"column:generated_duration_seconds;not null;default:0"`
-	GenerationSeconds        float64 `gorm:"column:generation_seconds;not null;default:0"`
-	ModelLoadSeconds         float64 `gorm:"column:model_load_seconds;not null;default:0"`
+	RetryCount               int     `gorm:"column:retry_count;not null"`
+	GeneratedDurationSeconds float64 `gorm:"column:generated_duration_seconds;not null"`
+	GenerationSeconds        float64 `gorm:"column:generation_seconds;not null"`
+	ModelLoadSeconds         float64 `gorm:"column:model_load_seconds;not null"`
 }
 
 // TableName overrides the inferred plural so we keep the singular
@@ -48,9 +59,9 @@ type Chapter struct {
 	Included        int     `gorm:"column:included;not null;default:1"`
 	RawPath         string  `gorm:"column:raw_path;not null"`
 	NormalizedPath  string  `gorm:"column:normalized_path;not null"`
-	Status          string  `gorm:"column:status;not null;default:'pending'"`
+	Status          string  `gorm:"column:status;not null"`
 	OutputPath      *string `gorm:"column:output_path"`
-	DurationSeconds float64 `gorm:"column:duration_seconds;not null;default:0"`
+	DurationSeconds float64 `gorm:"column:duration_seconds;not null"`
 }
 
 func (Chapter) TableName() string { return "chapters" }
@@ -65,13 +76,13 @@ type Segment struct {
 	GlobalPosition    int      `gorm:"column:global_position;not null;uniqueIndex:uniq_segments_job_gpos,priority:1;index:idx_segments_job_status_pos,priority:3"`
 	SourceText        string   `gorm:"column:source_text;not null"`
 	ModelText         string   `gorm:"column:model_text;not null"`
-	PauseAfterMS      int      `gorm:"column:pause_after_ms;not null;default:0"`
+	PauseAfterMS      int      `gorm:"column:pause_after_ms;not null"`
 	InputHash         string   `gorm:"column:input_hash;not null;index:idx_segments_hash_status,priority:1"`
-	Status            string   `gorm:"column:status;not null;default:'pending';index:idx_segments_job_status_pos,priority:2;index:idx_segments_hash_status,priority:2"`
-	Attempts          int      `gorm:"column:attempts;not null;default:0"`
+	Status            string   `gorm:"column:status;not null;index:idx_segments_job_status_pos,priority:2;index:idx_segments_hash_status,priority:2"`
+	Attempts          int      `gorm:"column:attempts;not null"`
 	AudioPath         *string  `gorm:"column:audio_path"`
-	DurationSeconds   float64  `gorm:"column:duration_seconds;not null;default:0"`
-	GenerationSeconds float64  `gorm:"column:generation_seconds;not null;default:0"`
+	DurationSeconds   float64  `gorm:"column:duration_seconds;not null"`
+	GenerationSeconds float64  `gorm:"column:generation_seconds;not null"`
 	ValidationJSON    *string  `gorm:"column:validation_json"`
 	AsrText           *string  `gorm:"column:asr_text"`
 	Similarity        *float64 `gorm:"column:similarity"`
@@ -94,7 +105,7 @@ type Output struct {
 	Bitrate         *int    `gorm:"column:bitrate"`
 	SampleRate      *int    `gorm:"column:sample_rate"`
 	Channels        *int    `gorm:"column:channels"`
-	ChapterCount    int     `gorm:"column:chapter_count;not null;default:0"`
+	ChapterCount    int     `gorm:"column:chapter_count;not null"`
 	ReportPath      *string `gorm:"column:report_path"`
 	CreatedAt       string  `gorm:"column:created_at;not null"`
 }

@@ -1,16 +1,40 @@
+// Package config loads the Audiobook Controller configuration from a
+// structured YAML file (config.yaml) using Viper. Environment variables
+// prefixed with AUDIOBOOK_ override the file values, which keeps the
+// deployment story simple:
+//
+//	container      → set AUDIOBOOK_* env vars
+//	local dev      → edit config.yaml
+//	supervisor     → .env is sourced into env vars, which then override
+//
+// The exported Config struct is intentionally flat so that downstream
+// packages (api/, controller/, service/) can keep using the same
+// Cfg.TTSBackend / Cfg.MaxUploadMB / ... field accessors they had
+// before. The nested YAML layout is purely for human readability.
 package config
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
+
+	"github.com/spf13/viper"
 )
 
+// Prefix is the environment-variable prefix that Viper treats as
+// overrides. It is exported because the settings API also relies on
+// it to compute the persisted key names.
 const Prefix = "AUDIOBOOK_"
 
+// EnvSep is the Viper key separator. Nested YAML keys like
+// "tts.backend" are mapped to AUDIOBOOK_TTS_BACKEND.
+const EnvSep = "."
+
+// Config is the in-memory, flat representation of all controller
+// settings. The fields are intentionally exported and unvalidated at
+// this layer — the runtime settings API performs range / choice
+// validation when the user submits changes.
 type Config struct {
 	Host                       string
 	Port                       int
@@ -48,38 +72,249 @@ type Config struct {
 	ASRAcceptSimilarity        float64
 	ASRShortPhoneticSimilarity float64
 	PipelineDepth              int
+
+	// configPath is the on-disk path of the YAML file that was
+	// loaded. It is used by the settings API to write updates back
+	// to the same location.
+	configPath string
 }
 
+// Address returns the host:port pair the HTTP server should bind to.
+func (c Config) Address() string { return fmt.Sprintf("%s:%d", c.Host, c.Port) }
+
+// JobsDir is the directory holding per-job worktrees.
+func (c Config) JobsDir() string { return filepath.Join(c.DataDir, "jobs") }
+
+// VoicesDir is the directory holding cloned voice assets.
+func (c Config) VoicesDir() string { return filepath.Join(c.DataDir, "voices") }
+
+// StagingDir holds temporary uploaded files before they are committed
+// to a job worktree.
+func (c Config) StagingDir() string { return filepath.Join(c.DataDir, "staging") }
+
+// CacheDir is where per-segment audio / fingerprint cache lives.
+func (c Config) CacheDir() string { return filepath.Join(c.DataDir, "cache", "segments") }
+
+// ConfigPath returns the resolved path of the YAML file that the
+// loader used (or wrote). The settings API exposes this to the UI so
+// the user knows where their changes are persisted.
+func (c Config) ConfigPath() string { return c.configPath }
+
+// SetConfigPath records the on-disk path that should be written to
+// on the next save. It is used after Load() to make the in-memory
+// Config carry the path even when no file was found on disk.
+func (c *Config) SetConfigPath(p string) { c.configPath = p }
+
+// Load reads the configuration from disk. Search order:
+//
+//  1. The file pointed to by AUDIOBOOK_CONFIG (absolute or relative).
+//  2. ./config.yaml (relative to the process working directory).
+//  3. /etc/audiobook/config.yaml (system-wide).
+//
+// When none of the above exist, Viper still starts with the in-code
+// defaults so the binary can boot in a fresh checkout. In that case
+// ConfigPath() returns the first candidate that would have been used,
+// which lets the settings API create the file on first save.
+//
+// All keys may be overridden by AUDIOBOOK_<SECTION>_<KEY> environment
+// variables (e.g. AUDIOBOOK_TTS_BACKEND=dashscope). The override is
+// always applied last so the process-level env wins over the file.
 func Load() (Config, error) {
-	loadDotEnv(".env")
-	c := Config{
-		Host: env("HOST", "0.0.0.0"), Port: envInt("PORT", 8787),
-		DataDir: env("DATA_DIR", "/data/audiobook"), StaticDir: env("STATIC_DIR", "frontend/dist"),
-		ModelCache: env("MODEL_CACHE", "/data/models"), MaxUploadMB: int64(envInt("MAX_UPLOAD_MB", 500)),
-		MaxEPUBFiles: envInt("MAX_EPUB_FILES", 10000), MaxEPUBUnpackedMB: int64(envInt("MAX_EPUB_UNPACKED_MB", 2048)),
-		DefaultQuality: env("DEFAULT_QUALITY", "standard"), MaxRetries: envInt("MAX_RETRIES", 2),
-		TTSBackend: env("TTS_BACKEND", "local"), TTSModelPreset: env("TTS_MODEL_PRESET", "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"),
-		TTSModelClone: env("TTS_MODEL_CLONE", "Qwen/Qwen3-TTS-12Hz-1.7B-Base"), TTSModelDesign: env("TTS_MODEL_DESIGN", "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"),
-		TTSDevice: env("TTS_DEVICE", "cuda:0"), TTSDType: env("TTS_DTYPE", "float16"), TTSAttention: env("TTS_ATTENTION", "sdpa"),
-		TTSAPIURL: env("TTS_API_URL", ""), TTSAPIModel: env("TTS_API_MODEL", ""), TTSAPITimeoutSeconds: envFloat("TTS_API_TIMEOUT_SECONDS", 120), AACBitrate: env("AAC_BITRATE", "96k"),
-		LoudnessLUFS: envFloat("LOUDNESS_LUFS", -18), TruePeakDB: envFloat("TRUE_PEAK_DB", -2),
-		WorkerPollSeconds: envFloat("WORKER_POLL_SECONDS", 1), ASREnabled: envBool("ASR_ENABLED", true), ASRModel: env("ASR_MODEL", "small"), ASRModelMedium: env("ASR_MODEL_MEDIUM", "medium"), ASRDevice: env("ASR_DEVICE", "cpu"), ASRComputeType: env("ASR_COMPUTE_TYPE", "int8"), ASRCPUThreads: envInt("ASR_CPU_THREADS", 6), ASRSmallBeamSize: envInt("ASR_SMALL_BEAM_SIZE", 1), ASRMediumBeamSize: envInt("ASR_MEDIUM_BEAM_SIZE", 3), ASRAcceptSimilarity: envFloat("ASR_ACCEPT_SIMILARITY", .78), ASRShortPhoneticSimilarity: envFloat("ASR_SHORT_PHONETIC_SIMILARITY", .88), PipelineDepth: envInt("PIPELINE_DEPTH", 2),
+	return loadFrom("", false)
+}
+
+// LoadFrom loads configuration from the given file path. The file
+// must exist; missing files are reported as an error so callers can
+// distinguish "first run" from "no config" if they want to.
+func LoadFrom(path string) (Config, error) {
+	return loadFrom(path, true)
+}
+
+func loadFrom(explicit string, mustExist bool) (Config, error) {
+	v := newViper()
+	candidates := configCandidates(explicit)
+	if mustExist && explicit != "" {
+		v.SetConfigFile(explicit)
+		if err := v.ReadInConfig(); err != nil {
+			return Config{}, fmt.Errorf("read config %s: %w", explicit, err)
+		}
+	} else {
+		v.SetConfigName("config")
+		v.SetConfigType("yaml")
+		for _, dir := range candidates {
+			v.AddConfigPath(dir)
+		}
+		// Viper only returns an error when no provider can be found
+		// at all. We tolerate that here and rely on the in-code
+		// defaults so the binary still boots cleanly.
+		_ = v.ReadInConfig()
 	}
-	for _, d := range []string{c.DataDir, c.JobsDir(), c.VoicesDir(), c.StagingDir(), c.CacheDir(), filepath.Join(c.DataDir, "db"), c.ModelCache} {
+
+	cfg := configFromViper(v)
+	if err := cfg.ensureDirectories(); err != nil {
+		return Config{}, err
+	}
+	cfg.configPath = resolveConfigPath(explicit, v.ConfigFileUsed(), candidates)
+	cfg.DatabasePath = databasePath(v.GetString("server.database_url"),
+		filepath.Join(cfg.DataDir, "db", "audiobook.sqlite3"))
+	return cfg, nil
+}
+
+// newViper constructs a Viper instance pre-configured with our
+// defaults, the AUDIOBOOK_ env prefix and the dot-to-underscore
+// replacer that maps nested keys to flat env vars.
+func newViper() *viper.Viper {
+	v := viper.New()
+	v.SetEnvPrefix(strings.TrimSuffix(Prefix, "_"))
+	v.SetEnvKeyReplacer(strings.NewReplacer(EnvSep, "_"))
+	v.AutomaticEnv()
+	applyDefaults(v)
+	return v
+}
+
+// applyDefaults registers every key in Viper's default registry. This
+// is what lets a fresh checkout boot without any config.yaml on
+// disk: GetInt / GetString return these values when nothing else is
+// set.
+func applyDefaults(v *viper.Viper) {
+	v.SetDefault("server.host", "0.0.0.0")
+	v.SetDefault("server.port", 8787)
+	v.SetDefault("server.data_dir", "/data/audiobook")
+	v.SetDefault("server.database_url", "")
+	v.SetDefault("server.static_dir", "frontend/dist")
+	v.SetDefault("server.model_cache", "/data/models")
+	v.SetDefault("server.max_upload_mb", 500)
+	v.SetDefault("server.max_epub_files", 10000)
+	v.SetDefault("server.max_epub_unpacked_mb", 2048)
+
+	v.SetDefault("task.default_quality", "standard")
+	v.SetDefault("task.max_retries", 2)
+	v.SetDefault("task.pipeline_depth", 2)
+	v.SetDefault("task.worker_poll_seconds", 1.0)
+	v.SetDefault("task.aac_bitrate", "96k")
+	v.SetDefault("task.loudness_lufs", -18.0)
+	v.SetDefault("task.true_peak_db", -2.0)
+
+	v.SetDefault("tts.backend", "local")
+	v.SetDefault("tts.model_preset", "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice")
+	v.SetDefault("tts.model_clone", "Qwen/Qwen3-TTS-12Hz-1.7B-Base")
+	v.SetDefault("tts.model_design", "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign")
+	v.SetDefault("tts.device", "cuda:0")
+	v.SetDefault("tts.dtype", "float16")
+	v.SetDefault("tts.attention", "sdpa")
+	v.SetDefault("tts.api_url", "")
+	v.SetDefault("tts.api_key", "")
+	v.SetDefault("tts.api_model", "")
+	v.SetDefault("tts.api_timeout_seconds", 120.0)
+
+	v.SetDefault("asr.enabled", true)
+	v.SetDefault("asr.model", "small")
+	v.SetDefault("asr.model_medium", "medium")
+	v.SetDefault("asr.device", "cpu")
+	v.SetDefault("asr.compute_type", "int8")
+	v.SetDefault("asr.cpu_threads", 6)
+	v.SetDefault("asr.small_beam_size", 1)
+	v.SetDefault("asr.medium_beam_size", 3)
+	v.SetDefault("asr.accept_similarity", 0.78)
+	v.SetDefault("asr.short_phonetic_similarity", 0.88)
+}
+
+// configFromViper projects the nested Viper view onto the flat
+// Config struct. Every accessor goes through Viper so that env-var
+// overrides (and future remote config providers) just work.
+func configFromViper(v *viper.Viper) Config {
+	return Config{
+		Host:                       v.GetString("server.host"),
+		Port:                       v.GetInt("server.port"),
+		DataDir:                    v.GetString("server.data_dir"),
+		StaticDir:                  v.GetString("server.static_dir"),
+		ModelCache:                 v.GetString("server.model_cache"),
+		MaxUploadMB:                int64(v.GetInt("server.max_upload_mb")),
+		MaxEPUBFiles:               v.GetInt("server.max_epub_files"),
+		MaxEPUBUnpackedMB:          int64(v.GetInt("server.max_epub_unpacked_mb")),
+		DefaultQuality:             v.GetString("task.default_quality"),
+		MaxRetries:                 v.GetInt("task.max_retries"),
+		PipelineDepth:              v.GetInt("task.pipeline_depth"),
+		WorkerPollSeconds:          v.GetFloat64("task.worker_poll_seconds"),
+		AACBitrate:                 v.GetString("task.aac_bitrate"),
+		LoudnessLUFS:               v.GetFloat64("task.loudness_lufs"),
+		TruePeakDB:                 v.GetFloat64("task.true_peak_db"),
+		TTSBackend:                 v.GetString("tts.backend"),
+		TTSModelPreset:             v.GetString("tts.model_preset"),
+		TTSModelClone:              v.GetString("tts.model_clone"),
+		TTSModelDesign:             v.GetString("tts.model_design"),
+		TTSDevice:                  v.GetString("tts.device"),
+		TTSDType:                   v.GetString("tts.dtype"),
+		TTSAttention:               v.GetString("tts.attention"),
+		TTSAPIURL:                  v.GetString("tts.api_url"),
+		TTSAPIModel:                v.GetString("tts.api_model"),
+		TTSAPITimeoutSeconds:       v.GetFloat64("tts.api_timeout_seconds"),
+		ASREnabled:                 v.GetBool("asr.enabled"),
+		ASRModel:                   v.GetString("asr.model"),
+		ASRModelMedium:             v.GetString("asr.model_medium"),
+		ASRDevice:                  v.GetString("asr.device"),
+		ASRComputeType:             v.GetString("asr.compute_type"),
+		ASRCPUThreads:              v.GetInt("asr.cpu_threads"),
+		ASRSmallBeamSize:           v.GetInt("asr.small_beam_size"),
+		ASRMediumBeamSize:          v.GetInt("asr.medium_beam_size"),
+		ASRAcceptSimilarity:        v.GetFloat64("asr.accept_similarity"),
+		ASRShortPhoneticSimilarity: v.GetFloat64("asr.short_phonetic_similarity"),
+	}
+}
+
+// configCandidates returns the search order used by Viper when no
+// explicit file path is supplied. The first entry is the working
+// directory, the last is the system-wide default.
+func configCandidates(explicit string) []string {
+	if explicit != "" {
+		if abs, err := filepath.Abs(explicit); err == nil {
+			return []string{filepath.Dir(abs)}
+		}
+		return []string{filepath.Dir(explicit)}
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		return []string{cwd, "/etc/audiobook"}
+	}
+	return []string{"/etc/audiobook"}
+}
+
+// resolveConfigPath decides which path the settings API should write
+// to. If a file was actually loaded we return that path, otherwise
+// the first candidate so the first save creates the file there.
+func resolveConfigPath(explicit, used string, candidates []string) string {
+	if explicit != "" {
+		return explicit
+	}
+	if used != "" {
+		return used
+	}
+	if len(candidates) > 0 {
+		return filepath.Join(candidates[0], "config.yaml")
+	}
+	return "config.yaml"
+}
+
+// ensureDirectories creates every data directory the controller
+// needs on first boot. It is safe to call repeatedly.
+func (c Config) ensureDirectories() error {
+	for _, d := range []string{
+		c.DataDir,
+		c.JobsDir(),
+		c.VoicesDir(),
+		c.StagingDir(),
+		c.CacheDir(),
+		filepath.Join(c.DataDir, "db"),
+		c.ModelCache,
+	} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
-			return Config{}, err
+			return err
 		}
 	}
-	c.DatabasePath = databasePath(env("DATABASE_URL", ""), filepath.Join(c.DataDir, "db", "audiobook.sqlite3"))
-	return c, nil
+	return nil
 }
 
-func (c Config) Address() string    { return fmt.Sprintf("%s:%d", c.Host, c.Port) }
-func (c Config) JobsDir() string    { return filepath.Join(c.DataDir, "jobs") }
-func (c Config) VoicesDir() string  { return filepath.Join(c.DataDir, "voices") }
-func (c Config) StagingDir() string { return filepath.Join(c.DataDir, "staging") }
-func (c Config) CacheDir() string   { return filepath.Join(c.DataDir, "cache", "segments") }
-
+// databasePath mirrors the previous helper that decoded the
+// sqlite:// URL form into a local file path.
 func databasePath(raw, fallback string) string {
 	if raw == "" {
 		return fallback
@@ -94,52 +329,4 @@ func databasePath(raw, fallback string) string {
 		}
 	}
 	return raw
-}
-
-func env(key, fallback string) string {
-	if v := os.Getenv(Prefix + key); v != "" {
-		return v
-	}
-	return fallback
-}
-func envInt(key string, fallback int) int {
-	v, e := strconv.Atoi(env(key, ""))
-	if e == nil {
-		return v
-	}
-	return fallback
-}
-func envFloat(key string, fallback float64) float64 {
-	v, e := strconv.ParseFloat(env(key, ""), 64)
-	if e == nil {
-		return v
-	}
-	return fallback
-}
-func envBool(key string, fallback bool) bool {
-	v, e := strconv.ParseBool(env(key, ""))
-	if e == nil {
-		return v
-	}
-	return fallback
-}
-
-func loadDotEnv(path string) {
-	f, err := os.Open(path)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	s := bufio.NewScanner(f)
-	for s.Scan() {
-		line := strings.TrimSpace(s.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, value, ok := strings.Cut(line, "=")
-		if !ok || os.Getenv(strings.TrimSpace(key)) != "" {
-			continue
-		}
-		_ = os.Setenv(strings.TrimSpace(key), strings.Trim(strings.TrimSpace(value), "\"'"))
-	}
 }

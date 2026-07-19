@@ -20,4 +20,6 @@ tmp/
 coverage.xml
 .coverage
 backend/audiobook-api.exe
-backend/audiobook-migrate.exe
+config.yaml
+config.local.yaml
+config.yaml.bak

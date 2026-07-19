@@ -101,7 +101,7 @@ M4A / M4B + 封面 + 元数据 + 章节时间
 
 | 组件                    | 入口                            | 职责                                              |
 | --------------------- | ----------------------------- | ----------------------------------------------- |
-| **Controller**        | `backend/cmd/audiobook-api`   | 唯一状态持有者；负责 HTTP、状态机、任务队列、文件存储、缓存指纹与安全检查。        |
+| **Controller**        | `backend`                      | 唯一状态持有者；负责 HTTP、状态机、任务队列、文件存储、缓存指纹与安全检查。        |
 | **TTS Driver**        | `audiobook-driver tts`        | 领取 `generate` 任务，运行 Qwen3‑TTS 并写出 FLAC。         |
 | **ASR Small Driver**  | `audiobook-driver asr_small`  | 领取 `validate_small` 任务，用 Whisper Small 回读初检。    |
 | **ASR Medium Driver** | `audiobook-driver asr_medium` | 领取 `validate_medium` 任务，按需加载 Whisper Medium 复检。 |
@@ -352,19 +352,6 @@ sudo supervisorctl start 'audiobook:*'
 ```
 
 Driver 启动时会将遗留 `processing` 片段恢复为 `pending`，并将 `running` / `assembling` 任务恢复为 `queued`。已验证 FLAC 与数据库记录可以共同构成检查点。
-
-</details>
-
-<details>
-<summary><strong>📁 迁移数据目录</strong></summary>
-
-迁移工具默认仅检查。确认输出后添加 `--apply`；工具会 checkpoint WAL、备份数据库、移动目录并更新数据库中的绝对路径。
-
-```bash
-sudo supervisorctl stop 'audiobook:*'
-./bin/audiobook-migrate --from /path/to/old-data --to /data/audiobook
-./bin/audiobook-migrate --from /path/to/old-data --to /data/audiobook --apply
-```
 
 </details>
 

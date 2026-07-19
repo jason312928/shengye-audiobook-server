@@ -509,7 +509,10 @@ def test_controller_client_claim_task_handles_204() -> None:
     )
     try:
         result = real.claim_task("tts@host", "generate")
-        assert result == {}
+        # 204 No Content is an idle signal; the client must surface
+        # it as None so the driver loop does not try to process an
+        # empty task.
+        assert result is None
     finally:
         real.close()
 

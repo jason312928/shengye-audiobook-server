@@ -24,7 +24,7 @@ export interface RuntimeField {
 
 export interface RuntimeSettings {
   fields: RuntimeField[];
-  env_file: string;
+  config_path: string;
   groups: string[];
 }
 

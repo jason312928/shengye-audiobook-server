@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
 import { api } from "../api";
+import { routeNames } from "../router";
 import type { BookPreviewChapter, GenerationOptions, VoicesResponse } from "../types";
-import Icon from "./Icon.vue";
+import Icon from "../components/Icon.vue";
 
-const emit = defineEmits<{ created: [id: string] }>();
+const router = useRouter();
 const input = ref<HTMLInputElement>();
 const file = ref<File | null>(null);
 const title = ref("");
@@ -82,7 +84,8 @@ async function submit() {
     form.set("file", file.value); form.set("title", title.value); form.set("author", author.value);
     form.set("language", options.value.language); form.set("options_json", JSON.stringify(options.value));
     form.set("chapters_json", JSON.stringify(chapters.value));
-    emit("created", (await api.createJob(form)).id);
+    const id = (await api.createJob(form)).id;
+    await router.push({ name: routeNames.job, params: { id } });
   } catch (reason) { error.value = reason instanceof Error ? reason.message : String(reason); }
   finally { submitting.value = false; }
 }

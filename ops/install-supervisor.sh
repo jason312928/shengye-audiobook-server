@@ -20,7 +20,7 @@ id "$app_user" >/dev/null 2>&1 || { echo "运行用户不存在：$app_user" >&2
 [[ -x $project_dir/bin/audiobook-api ]] || { echo "API 尚未构建。" >&2; exit 1; }
 [[ -x $project_dir/.venv/bin/python ]] || { echo "Python 虚拟环境尚未初始化。" >&2; exit 1; }
 [[ -f $project_dir/frontend/dist/index.html ]] || { echo "前端尚未构建。" >&2; exit 1; }
-[[ -f $project_dir/.env ]] || { echo "缺少 $project_dir/.env。" >&2; exit 1; }
+[[ -f $project_dir/config.yaml || -f $project_dir/.env ]] || { echo "缺少 $project_dir/config.yaml 或 $project_dir/.env。" >&2; exit 1; }
 
 app_home=$(getent passwd "$app_user" | cut -d: -f6)
 install -d -o "$app_user" -g "$app_user" -m 0750 /data/audiobook/logs

@@ -1,9 +1,14 @@
 <script setup lang="ts">
+import { useRouter } from "vue-router";
 import { api } from "../api";
 import { usePolling } from "../composables/usePolling";
-import Icon from "./Icon.vue";
-import Status from "./Status.vue";
-defineEmits<{ open: [id: string]; create: [] }>();
+import { routeNames } from "../router";
+import Icon from "../components/Icon.vue";
+import Status from "../components/Status.vue";
+
+const router = useRouter();
+function openJob(id: string) { void router.push({ name: routeNames.job, params: { id } }); }
+function goCreate() { void router.push({ name: routeNames.create }); }
 const { data, error, loading } = usePolling(api.jobs, 3000);
 function formatDate(value: string) { return new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value)); }
 </script>
@@ -36,7 +41,7 @@ function formatDate(value: string) { return new Intl.DateTimeFormat("zh-CN", { m
         v-else-if="data?.length"
         :key="job.id"
         class="task-row flex items-center gap-3 px-4 py-3 hover:bg-base-200 transition-colors border-b border-base-300 last:border-b-0 w-full text-left"
-        @click="$emit('open', job.id)"
+        @click="openJob(job.id)"
       >
         <span class="book-cell flex items-center gap-3 min-w-0 flex-1">
           <span class="mini-cover flex-shrink-0 w-8 h-8 flex items-center justify-center rounded bg-base-200">

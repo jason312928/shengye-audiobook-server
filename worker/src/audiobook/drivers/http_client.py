@@ -137,7 +137,7 @@ class ControllerClient:
     # ------------------------------------------------------------------
     def claim_task(self, driver_id: str, kind: str) -> dict[str, Any] | None:
         try:
-            return self._post(
+            result = self._post(
                 "api/internal/tasks/claim",
                 {"driver_id": driver_id, "kind": kind},
             )
@@ -145,6 +145,13 @@ class ControllerClient:
             # 204 No Content is surfaced by httpx as 404 with empty body
             # when using the test transport; handle both shapes.
             return None
+        # 204 No Content decodes to an empty dict. Treat the empty
+        # payload as "no task available" so the driver loop idles
+        # instead of processing a TaskContext with empty ids (which
+        # would 404 against /api/internal/jobs/{id} etc.).
+        if not result:
+            return None
+        return result
 
     def complete_task(self, task_id: str) -> None:
         self._post(f"api/internal/tasks/{task_id}/complete", {})

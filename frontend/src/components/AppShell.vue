@@ -1,38 +1,50 @@
-<script lang="ts">
-export type View = "create" | "tasks" | "voices" | "settings";
-</script>
-
 <script setup lang="ts">
+import { computed } from "vue";
+import { storeToRefs } from "pinia";
+import { useRoute, type RouteRecordNormalized } from "vue-router";
+import { routeNames, type RouteName } from "../router";
+import { useThemeStore } from "../stores/theme";
 import Icon, { type IconName } from "./Icon.vue";
-import { useTheme } from "../composables/useTheme";
-defineProps<{ view: View }>();
-defineEmits<{ view: [view: View] }>();
-const items: Array<{ id: View; label: string; icon: IconName }> = [
-  { id: "create", label: "新建任务", icon: "add" },
-  { id: "tasks", label: "任务", icon: "tasks" },
-  { id: "voices", label: "声音", icon: "voice" },
-  { id: "settings", label: "设置", icon: "settings" },
+
+type NavId = "create" | "tasks" | "voices" | "settings";
+
+interface NavItem { id: NavId; label: string; icon: IconName; route: RouteName }
+
+const items: NavItem[] = [
+  { id: "create", label: "新建任务", icon: "add", route: routeNames.create },
+  { id: "tasks", label: "任务", icon: "tasks", route: routeNames.tasks },
+  { id: "voices", label: "声音", icon: "voice", route: routeNames.voices },
+  { id: "settings", label: "设置", icon: "settings", route: routeNames.settings },
 ];
-const { theme, toggle } = useTheme();
+
+const route = useRoute();
+const activeNav = computed<NavId>(() => {
+  const match = route.matched.find((entry: RouteRecordNormalized) => entry.meta?.nav) as RouteRecordNormalized | undefined;
+  return (match?.meta?.nav as NavId | undefined) ?? "create";
+});
+
+const themeStore = useThemeStore();
+const { theme } = storeToRefs(themeStore);
+function toggleTheme() { themeStore.toggle(); }
 </script>
 
 <template>
   <div class="app-shell">
     <aside class="sidebar">
-      <button class="brand" aria-label="Audiobook首页" @click="$emit('view', 'create')">
+      <RouterLink :to="{ name: routeNames.create }" class="brand" aria-label="Audiobook首页">
         <span class="brand-mark"><Icon name="wave" :size="22" /></span>
         <span>Audiobook</span>
-      </button>
+      </RouterLink>
       <nav aria-label="主导航" class="grid gap-1.5">
-        <button
+        <RouterLink
           v-for="item in items"
           :key="item.id"
-          :class="['nav-item', { active: view === item.id }]"
-          @click="$emit('view', item.id)"
+          :to="{ name: item.route }"
+          :class="['nav-item', { active: activeNav === item.id }]"
         >
           <Icon :name="item.icon" />
           <span>{{ item.label }}</span>
-        </button>
+        </RouterLink>
       </nav>
       <div class="sidebar-foot">
         <span class="privacy-dot"></span>
@@ -41,7 +53,7 @@ const { theme, toggle } = useTheme();
           class="theme-toggle"
           :aria-label="theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'"
           :title="theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'"
-          @click="toggle"
+          @click="toggleTheme"
         >
           <Icon :name="theme === 'dark' ? 'sun' : 'moon'" :size="15" />
         </button>

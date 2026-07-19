@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useRouter } from "vue-router";
 import { api } from "../api";
 import { usePolling } from "../composables/usePolling";
+import { routeNames } from "../router";
 import type { JobStatus } from "../types";
-import Icon from "./Icon.vue";
-import SegmentReview from "./SegmentReview.vue";
-import Status from "./Status.vue";
+import Icon from "../components/Icon.vue";
+import SegmentReview from "../components/SegmentReview.vue";
+import Status from "../components/Status.vue";
 
 const props = defineProps<{ id: string }>();
-defineEmits<{ back: [] }>();
+const router = useRouter();
+function back() { void router.push({ name: routeNames.tasks }); }
 const { data: job, error, refresh } = usePolling(() => api.job(props.id), 2000, [() => props.id]);
 const busy = ref(false);
 const action = computed(() => job.value ? actionFor(job.value.status) : null);
@@ -22,12 +25,12 @@ async function runAction(name: string) { busy.value = true; try { await api.acti
 
 <template>
   <div v-if="error" class="page flex flex-col gap-3">
-    <button class="text-button flex items-center gap-1 text-sm" @click="$emit('back')">← 返回任务</button>
+    <button class="text-button flex items-center gap-1 text-sm" @click="back">← 返回任务</button>
     <div class="inline-error alert alert-error rounded-lg">{{ error }}</div>
   </div>
   <div v-else-if="!job" class="page loading-page flex items-center justify-center text-base-content/50">正在读取任务…</div>
   <div v-else class="page detail-page flex flex-col gap-5">
-    <button class="back-button flex items-center gap-1 text-sm text-base-content/60 hover:text-base-content transition-colors" @click="$emit('back')">← 所有任务</button>
+    <button class="back-button flex items-center gap-1 text-sm text-base-content/60 hover:text-base-content transition-colors" @click="back">← 所有任务</button>
     <header class="detail-header flex items-start gap-4 flex-wrap">
       <div class="large-cover flex-shrink-0 w-16 h-16 flex items-center justify-center rounded-xl bg-base-200">
         <Icon name="book" :size="34" />

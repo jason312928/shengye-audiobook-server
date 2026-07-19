@@ -4,7 +4,7 @@
 
 ## 进程与依赖
 
-- Controller 入口：`audiobook-api`，实现位于 `backend/cmd/audiobook-api`。
+- Controller 入口：`audiobook-api`，实现位于 `backend/main.go`。
 - Driver 入口：`audiobook.drivers.__main__`，4 个独立进程（tts / asr_small / asr_medium / assembler），通过 `python -m audiobook.drivers <kind>` 启动。
 - Controller 负责 HTTP、上传、响应模型、状态机、任务队列、前端静态文件和设置持久化。
 - Driver 负责 TTS、ASR、章节合并、最终编码；不引入 HTTP 框架。

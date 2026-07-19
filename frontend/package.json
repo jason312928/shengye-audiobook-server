@@ -12,7 +12,9 @@
     "lint:fix": "oxlint --fix"
   },
   "dependencies": {
-    "vue": "^3.5.40"
+    "pinia": "^3.0.4",
+    "vue": "^3.5.40",
+    "vue-router": "^4.6.4"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

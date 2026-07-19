@@ -35,12 +35,11 @@ echo "[1/3] 构建前端"
   corepack pnpm run build
 )
 
-echo "[2/3] 构建 Go API 与迁移工具"
+echo "[2/3] 构建 Go API"
 (
   cd "$project_dir/backend"
   GOPROXY=${GOPROXY:-https://goproxy.cn,direct} go mod download
-  CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$project_dir/bin/audiobook-api" ./cmd/audiobook-api
-  CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$project_dir/bin/audiobook-migrate" ./cmd/audiobook-migrate
+  CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$project_dir/bin/audiobook-api" .
 )
 
 echo "[3/3] 创建 Python 3.12 环境"
