@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Audiobook · 本地有声书</title>
+    <script>
+      (function () {
+        const STORAGE_KEY = "audiobook-theme";
+        function readStored() {
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw === "light" || raw === "dark") return raw;
+          } catch {}
+          return null;
+        }
+        function systemTheme() {
+          return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        const theme = readStored() ?? systemTheme();
+        document.documentElement.setAttribute("data-theme", theme);
+        document.documentElement.style.colorScheme = theme;
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

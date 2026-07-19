@@ -1,0 +1,72 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "audiobook-worker"
+version = "0.1.0"
+description = "Persistent local Qwen3-TTS audiobook generator"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "numpy==1.26.4",
+  "opencc-python-reimplemented==0.1.7",
+  "pypinyin==0.54.0",
+  "pydantic-settings==2.9.1",
+  "SQLAlchemy==2.0.41",
+  "soundfile==0.13.1",
+]
+
+[project.scripts]
+audiobook-driver = "audiobook.drivers.__main__:main"
+
+[project.optional-dependencies]
+tts = [
+  "qwen-tts==0.1.1",
+  "nvidia-ml-py==13.580.82",
+]
+quality = [
+  "faster-whisper==1.2.1",
+  "ctranslate2==4.7.1",
+]
+
+[dependency-groups]
+dev = [
+  "mypy==1.15.0",
+  "pytest==9.0.3",
+  "pytest-asyncio==1.4.0",
+  "pytest-cov==6.1.1",
+  "ruff==0.11.10",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["worker/src/audiobook"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.pytest.ini_options]
+pythonpath = ["worker/src"]
+testpaths = ["worker/tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"worker/src/audiobook/db.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["audiobook"]
+plugins = ["pydantic.mypy"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["soundfile", "ebooklib.*", "bs4.*", "faster_whisper.*", "torch.*", "qwen_tts.*"]
+ignore_missing_imports = true

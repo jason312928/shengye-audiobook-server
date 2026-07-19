@@ -1,0 +1,187 @@
+@import "tailwindcss";
+@plugin "daisyui" {
+  themes: light --default, dark --prefersdark;
+}
+
+@variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  --default-font-family: Inter, "Noto Sans CJK SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --default-mono-font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --font-serif: "Noto Serif CJK SC", "Source Han Serif SC", SimSun, serif;
+}
+
+@layer base {
+  html { @apply bg-base-200; }
+  body { @apply m-0 min-h-screen min-w-80 bg-base-200 text-base-content antialiased; }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  button { @apply cursor-pointer; }
+  button:disabled { @apply cursor-not-allowed; }
+}
+
+@layer components {
+  /* Only product layout remains custom. Controls, colors and surfaces come from DaisyUI. */
+  .app-shell { @apply grid min-h-screen grid-cols-[14rem_minmax(0,1fr)]; }
+  .sidebar { @apply sticky top-0 z-10 flex h-screen flex-col border-r border-base-300 bg-base-100 px-4 py-6; }
+  .brand { @apply btn btn-ghost mb-6 h-auto justify-start gap-3 px-2 text-xl; }
+  .brand-mark { @apply grid size-9 place-items-center rounded-xl bg-primary text-primary-content; }
+  .nav-item { @apply btn btn-ghost h-11 justify-start gap-3 font-medium; }
+  .nav-item.active { @apply btn-active bg-primary/10 text-primary; }
+  .sidebar-foot { @apply mt-auto flex items-center gap-2 px-2 text-xs text-base-content/50; }
+  .sidebar-foot-text { @apply flex-1; }
+  .privacy-dot { @apply status status-success; }
+  .theme-toggle, .icon-button { @apply btn btn-ghost btn-square btn-sm; }
+  .main-surface { @apply min-w-0; }
+
+  .page { @apply mx-auto max-w-7xl px-8 py-10 xl:px-12; animation: reveal .2s ease-out; }
+  .page-header { @apply mb-8 flex items-start justify-between gap-6; }
+  .page-header h1, .detail-title h1 { @apply m-0 text-3xl font-bold tracking-tight; }
+  .page-header p, .detail-title p { @apply mt-2 text-sm text-base-content/60; }
+  @keyframes reveal { from { opacity: 0; transform: translateY(4px); } }
+
+  .primary-button { @apply btn btn-primary; }
+  .secondary-button { @apply btn btn-outline; }
+  .danger-button { @apply btn btn-error btn-outline; }
+  .text-button, .back-button, .back-link { @apply btn btn-ghost btn-sm px-0 text-base-content/60; }
+
+  .create-layout { @apply grid grid-cols-[minmax(0,1fr)_17.5rem] items-start gap-6; }
+  .form-column, .readiness-rail, .chapter-sidebar, .text-editor, .editor-summary, .inspector {
+    @apply card border border-base-300 bg-base-100 shadow-sm;
+  }
+  .drop-zone { @apply min-h-40 bg-base-200 text-base-content/60 hover:border-primary hover:bg-primary/5; }
+  .drop-zone.has-file { @apply border-primary bg-primary/10 text-base-content; }
+  .drop-icon { @apply grid size-12 place-items-center rounded-full bg-primary/10 text-primary; }
+  .form-section { @apply border-b border-base-300 py-6 last:border-0; }
+  .section-heading { @apply flex items-baseline justify-between gap-4; }
+  .section-heading > span { @apply font-semibold; }
+  .section-heading small { @apply text-xs text-base-content/50; }
+  .field-grid { @apply grid grid-cols-2 gap-4; }
+  .field-grid.three { @apply grid-cols-3; }
+  .input, .select, .textarea { @apply w-full; }
+  .segmented { @apply join; }
+  .segmented button { @apply btn btn-sm join-item; }
+  .segmented button.selected { @apply btn-active btn-primary; }
+  .voice-list { @apply max-h-72 overflow-auto; }
+  .voice-row { @apply border border-transparent bg-base-100 text-left hover:border-base-300 hover:bg-base-200; }
+  .voice-row.selected { @apply border-primary bg-primary/10; }
+  .voice-avatar { @apply grid size-9 place-items-center rounded-full bg-base-200 text-base-content/60; }
+  .voice-avatar.custom { @apply bg-primary/10 text-primary; }
+  .language-code { @apply font-bold tracking-wider text-base-content/40; }
+  .format-toggle { @apply flex-wrap; }
+  .disclosure span { @apply transition-transform; }
+  .disclosure span.rotated { @apply rotate-90; }
+  .advanced-grid { @apply grid grid-cols-4 gap-3; }
+  .readiness-rail { @apply p-6; }
+  .rail-row.active { @apply bg-primary/10 text-primary; }
+  .inline-error, .error-panel { @apply alert alert-error; }
+  .submit { @apply mt-2; }
+
+  .editor-page { @apply max-w-[1500px]; }
+  .editor-layout { @apply grid grid-cols-[15rem_minmax(26rem,1fr)_17rem] items-start gap-5; }
+  .chapter-sidebar { @apply sticky top-6 max-h-[calc(100vh-3rem)] overflow-hidden; }
+  .chapter-sidebar-head { @apply border-b border-base-300 p-4; }
+  .chapter-list { @apply overflow-y-auto; }
+  .chapter-item { @apply rounded-lg text-base-content/60 hover:bg-base-200; }
+  .chapter-item.active { @apply bg-primary/10 text-primary; }
+  .chapter-item.excluded { @apply opacity-50; }
+  .chapter-item > button { @apply bg-transparent; }
+  .text-editor { @apply min-w-0 overflow-hidden; }
+  .editor-toolbar { @apply border-b border-base-300; }
+  .manuscript-textarea { @apply min-h-[35rem] rounded-none border-0 font-serif text-base leading-loose focus:outline-0; }
+  .editor-hint { @apply border-t border-base-300 bg-base-200; }
+  .editor-summary { @apply sticky top-6; }
+  .summary-stat { @apply border-base-300; }
+  .preview-warnings { @apply bg-warning/10 text-warning-content; }
+
+  .task-table, .management-list, .health-list, .settings-list { @apply border-t border-base-300; }
+  .task-head, .task-row { @apply grid grid-cols-[minmax(16rem,1.6fr)_7.5rem_minmax(9rem,.8fr)_8rem_1.25rem] items-center gap-5; }
+  .task-head { @apply px-4 py-3 text-xs font-semibold uppercase text-base-content/50; }
+  .task-row { @apply min-h-20 w-full border-b border-base-300 bg-transparent px-4 py-3 text-left hover:bg-base-100; }
+  .mini-cover, .large-cover { @apply bg-base-200 text-base-content/50; }
+  .status-running, .status-assembling { @apply text-info; }
+  .status-completed { @apply text-success; }
+  .status-failed, .status-cancelled { @apply text-error; }
+  .status-queued { @apply text-warning; }
+  .status > span { @apply bg-current; }
+  .thin-progress, .hero-progress, .chapter-progress { @apply progress progress-primary; }
+  .thin-progress i, .hero-progress i, .chapter-progress i { @apply block h-full bg-primary transition-[width]; }
+  .empty-state, .empty-list { @apply text-base-content/50; }
+
+  .progress-hero { @apply border border-base-300 shadow-sm; }
+  .metric-strip > div { @apply border-r border-base-300 last:border-r-0; }
+  .output-section, .events, .voice-section, .settings-page section, .review-section { @apply mt-8; }
+  .output-row { @apply border-base-300; }
+  .output-icon { @apply text-primary; }
+  .detail-grid { @apply grid grid-cols-[minmax(0,1fr)_17rem] gap-8; }
+  .chapter-row, .management-row, .health-row { @apply border-base-300; }
+  .inspector { @apply h-fit; }
+  .events { content-visibility: auto; contain-intrinsic-size: 600px; }
+  .event-error { @apply text-error; }
+
+  .review-toolbar button, .review-pagination button, .undo-banner button { @apply btn btn-sm; }
+  .review-toolbar button.active { @apply btn-primary; }
+  .undo-banner { @apply alert alert-info; }
+  .review-empty { @apply rounded-xl border border-dashed border-base-300; }
+  .review-card { @apply border border-warning/40 bg-warning/10; }
+  .review-state, .silence-hint { @apply text-warning; }
+  .review-error, .runtime-error { @apply text-error; }
+  .source-text p { @apply rounded-lg bg-base-200; }
+
+  .drawer-backdrop { @apply fixed inset-0 z-20 flex justify-end bg-neutral/30; }
+  .voice-drawer { @apply m-0 ml-auto h-screen max-h-screen w-full max-w-md rounded-none bg-base-100; }
+  .reference-drop { @apply border-base-300 bg-base-200 hover:border-primary hover:bg-primary/5; }
+  .health-icon { @apply grid size-9 place-items-center rounded-full bg-base-200; }
+  .health-icon.ok { @apply bg-success/10 text-success; }
+  .health-icon.loading { @apply bg-info/10 text-info; }
+  .health-icon.degraded, .health-icon.unavailable { @apply bg-warning/10 text-warning; }
+  .health-state.ok { @apply text-success; }
+  .health-state.unavailable { @apply text-error; }
+
+  .runtime-form { @apply flex max-w-5xl flex-col gap-7; }
+  .runtime-group { @apply border-t border-base-300 pt-5 first:border-0 first:pt-0; }
+  .runtime-group-title { @apply mb-4 text-sm font-semibold uppercase text-base-content/60; }
+  .runtime-grid { @apply grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-4; }
+  .runtime-field { @apply gap-2; }
+  .runtime-toggle { @apply flex cursor-pointer items-center gap-3 rounded-lg border border-base-300 px-3 py-2; }
+  .runtime-message-ok { @apply alert alert-success; }
+  .runtime-message-error { @apply alert alert-error; }
+  .runtime-actions { @apply flex justify-end gap-2 border-t border-base-300 pt-5; }
+}
+
+@media (max-width: 980px) {
+  .app-shell { @apply grid-cols-[4.75rem_minmax(0,1fr)]; }
+  .sidebar { @apply px-3; }
+  .brand, .nav-item { @apply justify-center px-0; }
+  .brand > span:last-child, .nav-item span, .sidebar-foot-text, .privacy-dot { @apply hidden; }
+  .create-layout { @apply grid-cols-1; }
+  .editor-layout { @apply grid-cols-[13rem_minmax(0,1fr)]; }
+  .editor-summary { @apply static col-span-full; }
+  .task-head, .task-row { @apply grid-cols-[minmax(14rem,1fr)_7rem_minmax(8rem,.8fr)_1.25rem]; }
+  .task-head span:nth-child(4), .task-row .date-cell { @apply hidden; }
+}
+
+@media (max-width: 700px) {
+  .app-shell { @apply block pb-16; }
+  .sidebar { @apply fixed inset-x-0 bottom-0 top-auto h-16 border-r-0 border-t px-3 py-2 shadow-lg; }
+  .brand, .sidebar-foot { @apply hidden; }
+  .sidebar nav { @apply grid grid-cols-4; }
+  .nav-item { @apply h-12 flex-col gap-0 px-1 text-xs; }
+  .nav-item span { @apply block; }
+  .page { @apply px-4 py-7; }
+  .page-header h1, .detail-title h1 { @apply text-2xl; }
+  .field-grid, .field-grid.three, .advanced-grid { @apply grid-cols-1; }
+  .editor-layout, .detail-grid { @apply grid-cols-1; }
+  .chapter-sidebar, .editor-summary { @apply static; }
+  .manuscript-textarea { @apply min-h-[28rem]; }
+  .task-head { @apply hidden; }
+  .task-row { @apply grid-cols-[minmax(0,1fr)_auto] gap-2 px-1; }
+  .task-row > .status, .task-row > .progress-cell { @apply ml-11; grid-column: 1; }
+  .task-row > svg { grid-column: 2; grid-row: 1 / 4; }
+  .metric-strip { @apply grid-cols-2; }
+  .review-card footer, .undo-banner, .review-pagination { @apply flex-col items-stretch; }
+  .settings-list > div { @apply grid-cols-1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
