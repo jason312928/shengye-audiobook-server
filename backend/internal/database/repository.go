@@ -740,3 +740,116 @@ func defaultStr(v, fallback string) string {
 	}
 	return v
 }
+
+// ── Bookshelf ───────────────────────────────────────────────────────
+
+// BookshelfBookInput is the payload for CreateBook.
+type BookshelfBookInput struct {
+	ID             string
+	Title          string
+	Author         string
+	Language       string
+	Description    string
+	SourceFilename string
+	SourceSHA256   string
+	SourceKind     string
+	CoverPath      *string
+	FilePath       string
+	ChaptersJSON   string
+	WarningsJSON   string
+}
+
+// CreateBook inserts a row into the books table.
+func (d *DB) CreateBook(in BookshelfBookInput) error {
+	ts := now()
+	b := Book{
+		ID: in.ID, Title: in.Title, Author: in.Author, Language: in.Language,
+		Description: in.Description, SourceFilename: in.SourceFilename,
+		SourceSHA256: in.SourceSHA256, SourceKind: in.SourceKind,
+		CoverPath: in.CoverPath, FilePath: in.FilePath,
+		ChaptersJSON: in.ChaptersJSON, WarningsJSON: in.WarningsJSON,
+		CreatedAt: ts, UpdatedAt: ts,
+	}
+	return d.DB.Create(&b).Error
+}
+
+// ListBooks returns all books on the shelf, newest first.
+func (d *DB) ListBooks() ([]map[string]any, error) {
+	var books []Book
+	if err := d.DB.Order("created_at DESC").Find(&books).Error; err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(books))
+	for _, b := range books {
+		var chapters []map[string]any
+		json.Unmarshal([]byte(b.ChaptersJSON), &chapters)
+		var warnings []string
+		json.Unmarshal([]byte(b.WarningsJSON), &warnings)
+		out = append(out, map[string]any{
+			"id": b.ID, "title": b.Title, "author": b.Author,
+			"language": b.Language, "description": b.Description,
+			"source_filename": b.SourceFilename, "source_kind": b.SourceKind,
+			"cover_path": b.CoverPath, "chapter_count": len(chapters),
+			"warnings": warnings, "created_at": b.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+// GetBook returns the full detail of a bookshelf entry including
+// its stored chapters and warnings.
+func (d *DB) GetBook(id string) (map[string]any, error) {
+	var b Book
+	if err := d.DB.First(&b, "id = ?", id).Error; IsNotFound(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	var chapters []map[string]any
+	json.Unmarshal([]byte(b.ChaptersJSON), &chapters)
+	var warnings []string
+	json.Unmarshal([]byte(b.WarningsJSON), &warnings)
+	return map[string]any{
+		"id": b.ID, "title": b.Title, "author": b.Author,
+		"language": b.Language, "description": b.Description,
+		"source_filename": b.SourceFilename, "source_kind": b.SourceKind,
+		"cover_path": b.CoverPath, "file_path": b.FilePath,
+		"chapters": chapters, "warnings": warnings,
+		"created_at": b.CreatedAt, "updated_at": b.UpdatedAt,
+	}, nil
+}
+
+// UpdateBookChapters rewrites the chapters_json and warnings_json for
+// an existing book (used after the user edits chapters on the shelf).
+func (d *DB) UpdateBookChapters(id string, chaptersJSON, warningsJSON string) error {
+	ts := now()
+	res := d.DB.Model(&Book{}).Where("id = ?", id).Updates(map[string]any{
+		"chapters_json": chaptersJSON,
+		"warnings_json": warningsJSON,
+		"updated_at":    ts,
+	})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteBook removes a book from the shelf and returns its file_path
+// and cover_path so the HTTP layer can clean up on-disk files.
+func (d *DB) DeleteBook(id string) (filePath string, coverPath *string, err error) {
+	err = d.DB.Transaction(func(tx *gorm.DB) error {
+		var b Book
+		if e := tx.First(&b, "id = ?", id).Error; IsNotFound(e) {
+			return ErrNotFound
+		} else if e != nil {
+			return e
+		}
+		filePath = b.FilePath
+		coverPath = b.CoverPath
+		return tx.Delete(&b).Error
+	})
+	return
+}

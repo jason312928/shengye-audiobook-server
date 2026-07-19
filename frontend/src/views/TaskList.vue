@@ -8,7 +8,7 @@ import Status from "../components/Status.vue";
 
 const router = useRouter();
 function openJob(id: string) { void router.push({ name: routeNames.job, params: { id } }); }
-function goCreate() { void router.push({ name: routeNames.create }); }
+function goCreate() { void router.push({ name: routeNames.bookshelf }); }
 const { data, error, loading } = usePolling(api.jobs, 3000);
 function formatDate(value: string) { return new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value)); }
 </script>
@@ -20,7 +20,7 @@ function formatDate(value: string) { return new Intl.DateTimeFormat("zh-CN", { m
         <h1 class="text-2xl font-bold">任务</h1>
         <p class="text-sm text-base-content/60">所有进度都来自服务器数据库，刷新或关闭网页不会丢失。</p>
       </div>
-      <button class="primary-button btn btn-primary flex items-center gap-1.5" @click="$emit('create')">
+      <button class="primary-button btn btn-primary flex items-center gap-1.5" @click="goCreate">
         <Icon name="add" />新建任务
       </button>
     </header>

@@ -1,4 +1,4 @@
-import type { BookPreview, HealthResponse, JobDetail, JobSummary, ReviewPage, VoicesResponse } from "./types";
+import type { BookPreview, BookshelfBook, BookshelfBookDetail, HealthResponse, JobDetail, JobSummary, ReviewPage, VoicesResponse } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
@@ -60,4 +60,16 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ values }),
     }),
+  // Bookshelf
+  bookshelf: () => request<BookshelfBook[]>("/api/bookshelf"),
+  bookshelfBook: (id: string) => request<BookshelfBookDetail>(`/api/bookshelf/${id}`),
+  addToBookshelf: (form: FormData) => request<BookshelfBook>("/api/bookshelf", { method: "POST", body: form }),
+  updateBookshelfBook: (id: string, body: { title?: string; author?: string; language?: string; chapters?: { position: number; title: string; text: string; included: boolean }[] }) =>
+    request<BookshelfBookDetail>(`/api/bookshelf/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  deleteBookshelfBook: (id: string) => request<void>(`/api/bookshelf/${id}`, { method: "DELETE" }),
+  createJobFromBookshelf: (id: string, form: FormData) => request<JobDetail>(`/api/bookshelf/${id}/create-job`, { method: "POST", body: form }),
 };

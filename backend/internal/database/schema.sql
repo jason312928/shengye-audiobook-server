@@ -145,6 +145,25 @@ CREATE TABLE IF NOT EXISTS drivers (
   metadata_json TEXT
 );
 
+-- Bookshelf: persists uploaded books so the user can upload once and reuse across jobs.
+CREATE TABLE IF NOT EXISTS books (
+  id                TEXT PRIMARY KEY,
+  title             TEXT NOT NULL,
+  author            TEXT NOT NULL DEFAULT '',
+  language          TEXT NOT NULL DEFAULT 'auto',
+  description       TEXT NOT NULL DEFAULT '',
+  source_filename   TEXT NOT NULL,
+  source_sha256     TEXT NOT NULL,
+  source_kind       TEXT NOT NULL,
+  cover_path        TEXT,
+  file_path         TEXT NOT NULL,
+  chapters_json     TEXT NOT NULL,
+  warnings_json     TEXT NOT NULL DEFAULT '[]',
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_books_created ON books(created_at);
+
 -- Schema version tracking; Controller bumps this on every DDL change.
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version     INTEGER PRIMARY KEY,

@@ -12,6 +12,7 @@
     "lint:fix": "oxlint --fix"
   },
   "dependencies": {
+    "@iconify/vue": "^5.0.1",
     "pinia": "^3.0.4",
     "vue": "^3.5.40",
     "vue-router": "^4.6.4"

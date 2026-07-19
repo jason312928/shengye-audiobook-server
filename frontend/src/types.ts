@@ -117,3 +117,23 @@ export interface ReviewPage {
   review_total: number;
   accepted_total: number;
 }
+
+export interface BookshelfBook {
+  id: string;
+  title: string;
+  author: string;
+  language: string;
+  description: string;
+  source_filename: string;
+  source_kind: string;
+  cover_path?: string;
+  chapter_count: number;
+  warnings: string[];
+  created_at: string;
+}
+
+export interface BookshelfBookDetail extends BookshelfBook {
+  file_path: string;
+  chapters: BookPreviewChapter[];
+  updated_at: string;
+}

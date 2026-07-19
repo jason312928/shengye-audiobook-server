@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"audiobook/backend/internal/books"
 	"audiobook/backend/internal/database"
 	"audiobook/backend/internal/security"
 	"audiobook/backend/internal/service"
@@ -46,6 +47,14 @@ func (a *API) registerPublic(r *gin.Engine) {
 	api.GET("/settings", a.settings)
 	api.GET("/settings/runtime", a.runtimeSettings)
 	api.PUT("/settings/runtime", a.updateRuntimeSettings)
+	// Bookshelf
+	api.GET("/bookshelf", a.listBookshelf)
+	api.POST("/bookshelf", a.addToBookshelf)
+	api.GET("/bookshelf/:id", a.getBookshelfBook)
+	api.GET("/bookshelf/:id/cover", a.bookshelfCover)
+	api.PUT("/bookshelf/:id", a.updateBookshelfBook)
+	api.DELETE("/bookshelf/:id", a.deleteBookshelfBook)
+	api.POST("/bookshelf/:id/create-job", a.createJobFromBookshelf)
 }
 
 // presets is the static catalogue of preset voices shown in the UI.
@@ -410,6 +419,276 @@ func (a *API) deleteVoice(c *gin.Context) {
 		}
 	}
 	c.Status(204)
+}
+
+// ── Bookshelf handlers ────────────────────────────────────────────────
+
+func (a *API) listBookshelf(c *gin.Context) {
+	books, e := a.DB.ListBooks()
+	if e != nil {
+		handleErr(c, e)
+		return
+	}
+	c.JSON(200, books)
+}
+
+func (a *API) addToBookshelf(c *gin.Context) {
+	name, raw, e := upload(c, a.Cfg.MaxUploadMB*1024*1024)
+	if e != nil {
+		detail(c, 422, e.Error())
+		return
+	}
+	safe := security.SanitizeFilename(name, "book")
+	kind, e := security.ValidateUpload(raw, safe, a.Cfg.MaxUploadMB*1024*1024, a.Cfg.MaxEPUBFiles, a.Cfg.MaxEPUBUnpackedMB*1024*1024)
+	if e != nil {
+		detail(c, 422, e.Error())
+		return
+	}
+	book, e := books.Parse(safe, kind, raw)
+	if e != nil {
+		detail(c, 422, e.Error())
+		return
+	}
+	// Honour user overrides from form fields.
+	if v := strings.TrimSpace(c.PostForm("title")); v != "" {
+		book.Title = v
+	}
+	if v := strings.TrimSpace(c.PostForm("author")); v != "" {
+		book.Author = v
+	}
+	if v := strings.TrimSpace(c.PostForm("language")); v != "" {
+		book.Language = v
+	}
+
+	id := database.NewID()
+	dir := filepath.Join(a.Cfg.BookshelfDir(), id)
+	if e = os.MkdirAll(dir, 0o755); e != nil {
+		handleErr(c, e)
+		return
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			os.RemoveAll(dir)
+		}
+	}()
+
+	// Persist the source file.
+	storedPath := filepath.Join(dir, safe)
+	if e = os.WriteFile(storedPath, raw, 0o644); e != nil {
+		detail(c, 422, e.Error())
+		return
+	}
+
+	// Persist cover if present.
+	var coverPath *string
+	if len(book.Cover) > 0 && book.CoverExtension != "" {
+		p := filepath.Join(dir, "cover"+book.CoverExtension)
+		if e = os.WriteFile(p, book.Cover, 0o644); e != nil {
+			detail(c, 422, e.Error())
+			return
+		}
+		coverPath = &p
+	}
+
+	// Serialise chapters for storage.
+	chaptersOut := make([]map[string]any, 0, len(book.Chapters))
+	for _, ch := range book.Chapters {
+		chaptersOut = append(chaptersOut, map[string]any{
+			"position": ch.Position, "title": ch.Title,
+			"text": ch.RawText, "included": ch.Included,
+		})
+	}
+	chaptersJSON, _ := json.Marshal(chaptersOut)
+	warningsJSON, _ := json.Marshal(book.Warnings)
+
+	e = a.DB.CreateBook(database.BookshelfBookInput{
+		ID: id, Title: book.Title, Author: book.Author,
+		Language: book.Language, Description: book.Description,
+		SourceFilename: safe, SourceSHA256: security.SHA256(raw),
+		SourceKind: kind, CoverPath: coverPath, FilePath: storedPath,
+		ChaptersJSON: string(chaptersJSON), WarningsJSON: string(warningsJSON),
+	})
+	if e != nil {
+		detail(c, 500, e.Error())
+		return
+	}
+	cleanup = false
+
+	c.JSON(201, map[string]any{
+		"id": id, "title": book.Title, "author": book.Author,
+		"language": book.Language, "source_kind": kind,
+		"chapter_count": len(book.Chapters), "warnings": book.Warnings,
+	})
+}
+
+func (a *API) getBookshelfBook(c *gin.Context) {
+	book, e := a.DB.GetBook(c.Param("id"))
+	if e != nil {
+		handleErr(c, e)
+		return
+	}
+	c.JSON(200, book)
+}
+
+func (a *API) bookshelfCover(c *gin.Context) {
+	book, e := a.DB.GetBook(c.Param("id"))
+	if e != nil {
+		handleErr(c, e)
+		return
+	}
+	cp, _ := book["cover_path"].(*string)
+	if cp == nil || *cp == "" {
+		detail(c, 404, "该书无封面")
+		return
+	}
+	p, e := security.EnsureWithin(a.Cfg.BookshelfDir(), *cp)
+	if e != nil {
+		detail(c, 404, "封面文件不存在")
+		return
+	}
+	if _, e = os.Stat(p); e != nil {
+		detail(c, 404, "封面文件不存在")
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(p))
+	ct := "image/jpeg"
+	switch ext {
+	case ".png":
+		ct = "image/png"
+	case ".gif":
+		ct = "image/gif"
+	case ".webp":
+		ct = "image/webp"
+	case ".svg":
+		ct = "image/svg+xml"
+	}
+	c.Header("Cache-Control", "public, max-age=86400")
+	c.Header("Content-Type", ct)
+	c.File(p)
+}
+
+func (a *API) updateBookshelfBook(c *gin.Context) {
+	var body struct {
+		Title    string                   `json:"title"`
+		Author   string                   `json:"author"`
+		Language string                   `json:"language"`
+		Chapters []map[string]interface{} `json:"chapters"`
+	}
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	if e := decoder.Decode(&body); e != nil {
+		detail(c, 422, e.Error())
+		return
+	}
+	existing, e := a.DB.GetBook(c.Param("id"))
+	if e != nil {
+		handleErr(c, e)
+		return
+	}
+	// Merge title / author / language if provided.
+	title := defaultString(body.Title, existing["title"].(string))
+	author := defaultString(body.Author, existing["author"].(string))
+	language := defaultString(body.Language, existing["language"].(string))
+
+	chaptersOut := body.Chapters
+	if chaptersOut == nil {
+		// Keep existing chapters when not provided.
+		if existing["chapters"] != nil {
+			if arr, ok := existing["chapters"].([]map[string]any); ok {
+				chaptersOut = arr
+			}
+		}
+	}
+	chaptersJSON, _ := json.Marshal(chaptersOut)
+	warningsJSON, _ := json.Marshal(existing["warnings"])
+
+	if e = a.DB.UpdateBookChapters(c.Param("id"), string(chaptersJSON), string(warningsJSON)); e != nil {
+		handleErr(c, e)
+		return
+	}
+	c.JSON(200, map[string]any{
+		"id": c.Param("id"), "title": title, "author": author,
+		"language": language, "chapters": chaptersOut,
+	})
+}
+
+func (a *API) deleteBookshelfBook(c *gin.Context) {
+	filePath, coverPath, e := a.DB.DeleteBook(c.Param("id"))
+	if e != nil {
+		handleErr(c, e)
+		return
+	}
+	// Remove on-disk directory.
+	dir := filepath.Dir(filePath)
+	if _, ee := security.EnsureWithin(a.Cfg.BookshelfDir(), dir); ee == nil {
+		_ = os.RemoveAll(dir)
+	}
+	_ = coverPath // kept for consistency; cleaned up via dir removal.
+	c.Status(204)
+}
+
+func (a *API) createJobFromBookshelf(c *gin.Context) {
+	bookEntry, e := a.DB.GetBook(c.Param("id"))
+	if e != nil {
+		handleErr(c, e)
+		return
+	}
+	filePath, _ := bookEntry["file_path"].(string)
+	raw, e := os.ReadFile(filePath)
+	if e != nil {
+		detail(c, 422, "书架文件不可读")
+		return
+	}
+	options, e := service.DecodeOptions(c.DefaultPostForm("options_json", "{}"))
+	if e != nil {
+		detail(c, 422, e.Error())
+		return
+	}
+	var edits []service.EditedChapter
+	if value, ok := c.GetPostForm("chapters_json"); ok {
+		decoder := json.NewDecoder(strings.NewReader(value))
+		decoder.DisallowUnknownFields()
+		if e = decoder.Decode(&edits); e != nil {
+			detail(c, 422, e.Error())
+			return
+		}
+	} else {
+		// Build edits from stored chapters when the caller did not send them.
+		if chs, ok := bookEntry["chapters"].([]map[string]any); ok {
+			for _, ch := range chs {
+				pos, _ := ch["position"].(float64)
+				title, _ := ch["title"].(string)
+				text, _ := ch["text"].(string)
+				inc, _ := ch["included"].(bool)
+				edits = append(edits, service.EditedChapter{
+					Position: int(pos), Title: title, Text: text, Included: inc,
+				})
+			}
+		}
+	}
+
+	filename := bookEntry["source_filename"].(string)
+	over := service.Overrides{
+		Title:    defaultString(c.PostForm("title"), bookEntry["title"].(string)),
+		Author:   defaultString(c.PostForm("author"), bookEntry["author"].(string)),
+		Language: defaultString(c.PostForm("language"), bookEntry["language"].(string)),
+	}
+	id, e := a.Svc.CreateJob(filename, raw, options, over, edits)
+	if e != nil {
+		detail(c, 422, e.Error())
+		return
+	}
+	if e = a.Jobs.CreateSegmentTasks(id, options); e != nil {
+		detail(c, 500, e.Error())
+		return
+	}
+	job, e := a.DB.GetJob(id)
+	if e != nil {
+		handleErr(c, e)
+		return
+	}
+	c.JSON(201, job)
 }
 
 // probeDuration runs ffprobe to read the container duration in seconds.

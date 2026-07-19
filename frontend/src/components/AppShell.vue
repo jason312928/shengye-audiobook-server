@@ -6,12 +6,12 @@ import { routeNames, type RouteName } from "../router";
 import { useThemeStore } from "../stores/theme";
 import Icon, { type IconName } from "./Icon.vue";
 
-type NavId = "create" | "tasks" | "voices" | "settings";
+type NavId = "bookshelf" | "tasks" | "voices" | "settings";
 
 interface NavItem { id: NavId; label: string; icon: IconName; route: RouteName }
 
 const items: NavItem[] = [
-  { id: "create", label: "新建任务", icon: "add", route: routeNames.create },
+  { id: "bookshelf", label: "书架", icon: "book", route: routeNames.bookshelf },
   { id: "tasks", label: "任务", icon: "tasks", route: routeNames.tasks },
   { id: "voices", label: "声音", icon: "voice", route: routeNames.voices },
   { id: "settings", label: "设置", icon: "settings", route: routeNames.settings },
@@ -20,7 +20,7 @@ const items: NavItem[] = [
 const route = useRoute();
 const activeNav = computed<NavId>(() => {
   const match = route.matched.find((entry: RouteRecordNormalized) => entry.meta?.nav) as RouteRecordNormalized | undefined;
-  return (match?.meta?.nav as NavId | undefined) ?? "create";
+  return (match?.meta?.nav as NavId | undefined) ?? "bookshelf";
 });
 
 const themeStore = useThemeStore();
@@ -31,7 +31,7 @@ function toggleTheme() { themeStore.toggle(); }
 <template>
   <div class="app-shell">
     <aside class="sidebar">
-      <RouterLink :to="{ name: routeNames.create }" class="brand" aria-label="Audiobook首页">
+      <RouterLink :to="{ name: routeNames.bookshelf }" class="brand" aria-label="Audiobook首页">
         <span class="brand-mark"><Icon name="wave" :size="22" /></span>
         <span>Audiobook</span>
       </RouterLink>

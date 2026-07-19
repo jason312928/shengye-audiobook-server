@@ -88,6 +88,9 @@ func (c Config) JobsDir() string { return filepath.Join(c.DataDir, "jobs") }
 // VoicesDir is the directory holding cloned voice assets.
 func (c Config) VoicesDir() string { return filepath.Join(c.DataDir, "voices") }
 
+// BookshelfDir holds persisted uploaded books on the shelf.
+func (c Config) BookshelfDir() string { return filepath.Join(c.DataDir, "bookshelf") }
+
 // StagingDir holds temporary uploaded files before they are committed
 // to a job worktree.
 func (c Config) StagingDir() string { return filepath.Join(c.DataDir, "staging") }
@@ -301,6 +304,7 @@ func (c Config) ensureDirectories() error {
 		c.DataDir,
 		c.JobsDir(),
 		c.VoicesDir(),
+		c.BookshelfDir(),
 		c.StagingDir(),
 		c.CacheDir(),
 		filepath.Join(c.DataDir, "db"),

@@ -190,6 +190,26 @@ type Driver struct {
 
 func (Driver) TableName() string { return "drivers" }
 
+// Book mirrors the `books` table — a persisted uploaded book on the shelf.
+type Book struct {
+	ID             string  `gorm:"column:id;primaryKey"`
+	Title          string  `gorm:"column:title;not null"`
+	Author         string  `gorm:"column:author;not null;default:''"`
+	Language       string  `gorm:"column:language;not null;default:'auto'"`
+	Description    string  `gorm:"column:description;not null;default:''"`
+	SourceFilename string  `gorm:"column:source_filename;not null"`
+	SourceSHA256   string  `gorm:"column:source_sha256;not null"`
+	SourceKind     string  `gorm:"column:source_kind;not null"`
+	CoverPath      *string `gorm:"column:cover_path"`
+	FilePath       string  `gorm:"column:file_path;not null"`
+	ChaptersJSON   string  `gorm:"column:chapters_json;not null"`
+	WarningsJSON   string  `gorm:"column:warnings_json;not null;default:'[]'"`
+	CreatedAt      string  `gorm:"column:created_at;not null"`
+	UpdatedAt      string  `gorm:"column:updated_at;not null"`
+}
+
+func (Book) TableName() string { return "books" }
+
 // SchemaMigration mirrors the `schema_migrations` table.
 type SchemaMigration struct {
 	Version     int     `gorm:"column:version;primaryKey"`
@@ -211,6 +231,7 @@ func AllModels() []any {
 		&Voice{},
 		&Task{},
 		&Driver{},
+		&Book{},
 		&SchemaMigration{},
 	}
 }
