@@ -6,7 +6,7 @@ if [[ ${EUID} -ne 0 ]]; then
   exit 1
 fi
 
-project_dir=${1:-/data/projects/audiobook-server}
+project_dir=${1:-/data/projects/audiobook}
 app_user=${2:-${SUDO_USER:-jason}}
 template="$project_dir/ops/supervisor/audiobook.conf.in"
 target=/etc/supervisor/conf.d/audiobook.conf
