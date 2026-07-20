@@ -16,21 +16,57 @@
 
 ## 2. 当前边界
 
-新架构只有两个跨进程边界，都是无状态的 HTTP 推理请求：
+新架构只有两类调用边界：
 
-| 调用方                  | 目标服务                  | 端口  | 协议                                | 目的                       |
-| -------------------- | --------------------- | --- | --------------------------------- | ------------------------ |
-| Go `tts.LocalDispatcher` | `audiobook-tts-server`     | 8791 | `POST /synthesize`                | Qwen3-TTS 单段合成             |
-| Go `tts.LocalDispatcher` | `audiobook-tts-server`     | 8791 | `POST /prepare_voice`             | 构造 clone / design prompt  |
-| Go `asr.HTTPClient`      | `audiobook-asr-server`     | 8792 | `POST /transcribe`                | faster-whisper 回读           |
-| Go `tts.OnlineDispatcher` | DashScope / OpenAI HTTP   | —   | `POST /api/v1/services/aigc/multimodal-generation/speech-synth` / `POST /v1/audio/speech` | 在线 TTS            |
+### 2.1 进程内协程（Go 内部）
+
+TTS / ASR / Assembler 全部在 `audiobook-api` 进程内通过 goroutine 自行从 SQLite 任务队列领任务，**没有跨进程任务协议**。
+
+### 2.2 无状态 HTTP（推理服务 + 第三方 API）
+
+| 调用方                       | 目标服务                  | 端口  | 协议                                | 目的                       |
+| ------------------------- | --------------------- | --- | --------------------------------- | ------------------------ |
+| Go `tts.LocalDispatcher`  | `audiobook-tts-server` | 8791 | `POST /synthesize`                | Qwen3-TTS 单段合成             |
+| Go `tts.LocalDispatcher`  | `audiobook-tts-server` | 8791 | `POST /prepare_voice`             | 构造 clone / design prompt  |
+| Go `asr.LocalDispatcher`  | `audiobook-asr-server` | 8792 | `POST /transcribe`                | faster-whisper 回读           |
+| Go `tts.OnlineDispatcher` | 内置 DashScope client       | —   | `POST /api/v1/services/aigc/multimodal-generation/generation` | 在线 TTS（阿里百炼）|
+| Go `tts.OnlineDispatcher` | 内置 OpenAI client          | —   | `POST /v1/audio/speech`           | OpenAI 兼容在线 TTS        |
+| Go `tts.genericDispatcher` | **任意第三方 TTS HTTP 服务** | —   | `POST <api_url>`                  | JSON 模板 + JSONPath 抽取音频 |
+| Go `asr.genericDispatcher` | **任意第三方 ASR HTTP 服务** | —   | `POST <api_url>`                  | JSON 模板 + JSONPath 抽取文本 |
+
+> TTS 与 ASR 共享**同一套 generic 模板机制**（`backend/internal/httptpl`）。`api_request_template` 是 JSON 字符串，支持 `${...}` 占位符；`api_response_path` 是 JSONPath，定位响应中含音频 base64 / 音频 URL / 转写文本的字段。`api_key` 留空时回退到 `AUDIOBOOK_TTS_API_KEY` / `AUDIOBOOK_ASR_API_KEY` 环境变量。
 
 服务代码在 `inference/src/audiobook_inference/`：
 
 - `tts_server.py`：FastAPI，端口 8791，提供 `/health` `/voices` `/load` `/prepare_voice` `/synthesize`。
 - `asr_server.py`：FastAPI，端口 8792，提供 `/health` `/transcribe`。
 
-## 3. 推理服务约束
+## 3. TTS / ASR 同等化（Dispatcher 模式）
+
+TTS 与 ASR 共享同一个 **Dispatcher 模式**，三者均通过 `Config.Backend` ∈ {`local`, `online`, `auto`} 切换：
+
+| 后端    | TTS                                                   | ASR                                       |
+| ----- | ----------------------------------------------------- | ----------------------------------------- |
+| local | `tts.LocalDispatcher` → `audiobook-tts-server` (8791) | `asr.LocalDispatcher` → `audiobook-asr-server` (8792) |
+| online | `tts.OnlineDispatcher` → 内置 DashScope / OpenAI / generic | `asr.OnlineDispatcher` → generic 模板 |
+| auto  | 优先 online，失败回落 local（保留 `Result` 字段以便审计）  | 优先 online，失败回落 local                |
+
+ASR 的 `asr.LocalDispatcher` / `asr.OnlineDispatcher` / `asr.AutoDispatcher` 与 TTS 的同名组件**结构完全对称**：
+
+- 同名 `Kind() string` 返回 `"local"` / `"online"` / `"auto"` 供日志 / 健康检查使用；
+- 同名 `Transcribe / Render` 方法签名均返回 `(Result, error)`，Worker 协程不感知具体后端；
+- 同名配置项命名规范：`*.local_*`、`*.api_*`、`*.api_request_template` / `*.api_response_path` / `*.api_extra_headers`。
+
+### generic 模板 / 第三方 API 入口
+
+两侧均通过 `online_backend` = `generic` 进入通用 HTTP 模板分支：
+
+- **TTS generic** 占位符：`${text} ${speaker} ${voice_mode} ${language} ${seed} ${temperature} ${top_p} ${top_k} ${repetition_penalty} ${api_key} ${api_model}`；响应字段既支持 base64 字符串，也支持下载 URL。
+- **ASR generic** 占位符：`${audio_b64} ${audio_size} ${language} ${model} ${api_key} ${api_model}`；响应字段为转写文本字符串。
+
+模板渲染与 JSONPath 解析在 `backend/internal/httptpl`，TTS 与 ASR 共用同一份代码。
+
+## 4. 推理服务约束
 
 为了让 Go 控制器可以无歧义地调用推理服务，Python 侧必须遵守：
 
@@ -40,14 +76,15 @@
 - **超时**：所有 Go 端请求都使用 `tts.local_timeout_seconds` / `asr.local_timeout_seconds` 控制；Python 端不主动设置硬超时，但要把异常冒泡到 HTTP 层。
 - **错误响应**：4xx 携带可读 `detail`；5xx 携带异常类型与堆栈前 2KB，便于 Go 端写入 `events` 表。
 
-## 4. 部署边界
+## 5. 部署边界
 
 - `ops/supervisor/audiobook.conf.in` 只声明三个 program：`audiobook-api` / `audiobook-tts-server` / `audiobook-asr-server`。
 - `ops/install-supervisor.sh` 接管原本 `run-process.sh` 的 env 加载；不再有 `driver <kind>` 入口。
 - 推理服务崩溃由 supervisor 自动重启；Go 控制器在 `/synthesize` / `/transcribe` 返回 5xx 时把任务标记为可重试。
 
-## 5. 进一步阅读
+## 6. 进一步阅读
 
 - 顶层架构、配置项、运维命令详见 [README.md](README.md)。
 - Go Worker 的具体协程实现见 `backend/internal/tts/worker.go` / `asr/worker.go` / `assembler/worker.go`。
 - 推理服务实现见 `inference/src/audiobook_inference/tts_server.py` / `asr_server.py`。
+- 通用 HTTP 模板与 JSONPath 抽取见 `backend/internal/httptpl/httptpl.go`。

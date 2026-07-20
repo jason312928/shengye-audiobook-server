@@ -36,36 +36,64 @@ const EnvSep = "."
 // this layer — the runtime settings API performs range / choice
 // validation when the user submits changes.
 type Config struct {
-	Host                 string
-	Port                 int
-	DataDir              string
-	DatabasePath         string
-	StaticDir            string
-	ModelCache           string
-	MaxUploadMB          int64
-	MaxEPUBFiles         int
-	MaxEPUBUnpackedMB    int64
-	DefaultQuality       string
-	MaxRetries           int
-	TTSBackend           string
-	TTSModelPreset       string
-	TTSModelClone        string
-	TTSModelDesign       string
-	TTSDevice            string
-	TTSDType             string
-	TTSAttention         string
-	TTSAPIURL            string
+	Host              string
+	Port              int
+	DataDir           string
+	DatabasePath      string
+	StaticDir         string
+	ModelCache        string
+	MaxUploadMB       int64
+	MaxEPUBFiles      int
+	MaxEPUBUnpackedMB int64
+	DefaultQuality    string
+	MaxRetries        int
+	TTSBackend        string
+	TTSModelPreset    string
+	TTSModelClone     string
+	TTSModelDesign    string
+	TTSDevice         string
+	TTSDType          string
+	TTSAttention      string
+	TTSAPIURL         string
+	// TTSAPIKey is read from the YAML file when set. It is also
+	// honoured from the AUDIOBOOK_TTS_API_KEY environment variable
+	// at boot, so existing container deployments keep working
+	// without writing secrets to disk.
+	TTSAPIKey            string
 	TTSAPIModel          string
 	TTSAPITimeoutSeconds float64
 	// TTSOnlineBackend selects the remote provider when TTSBackend=="online":
-	// "dashscope" (Qwen TTS) or "openai" (OpenAI-compatible /v1/audio/speech).
-	TTSOnlineBackend string
+	// "dashscope" (Qwen TTS), "openai" (OpenAI-compatible /v1/audio/speech),
+	// or "generic" (user-defined HTTP request/response template — the
+	// third-party escape hatch).
+	TTSOnlineBackend      string
+	TTSAPIRequestTemplate string
+	TTSAPIResponsePath    string
+	TTSAPIExtraHeaders    string
 	// TTSLocalURL is the base URL of the local Python Qwen3-TTS model
 	// server. The Go TTS worker calls http(s)://<TTSLocalURL>/synthesize.
 	TTSLocalURL string
 	// TTSLocalTimeoutSeconds is the per-request timeout for the local
 	// server. Defaults to 30 minutes (Qwen3-TTS cold-start is slow).
 	TTSLocalTimeoutSeconds float64
+	// ASRBackend mirrors TTSBackend: "local" | "online" | "auto".
+	ASRBackend string
+	// ASROnlineBackend names the online provider. Today only
+	// "generic" is implemented (template-based). Hooks for
+	// first-party providers (openai, dashscope) will land in the
+	// same place later.
+	ASROnlineBackend string
+	// ASRAPIURL / ASRAPIKey / ASRAPIModel / ASRAPIRequestTemplate /
+	// ASRAPIResponsePath / ASRAPIExtraHeaders drive the generic
+	// template engine. ASRAPIKey falls back to the
+	// AUDIOBOOK_ASR_API_KEY env var at boot.
+	ASRAPIURL             string
+	ASRAPIKey             string
+	ASRAPIModel           string
+	ASRAPIRequestTemplate string
+	ASRAPIResponsePath    string
+	ASRAPIExtraHeaders    string
+	ASRAPITimeoutSeconds  float64
 	// ASRLocalURL is the base URL of the local Python faster-whisper
 	// server. The Go ASR worker calls <ASRLocalURL>/transcribe.
 	ASRLocalURL string
@@ -231,6 +259,9 @@ func applyDefaults(v *viper.Viper) {
 	v.SetDefault("tts.api_model", "")
 	v.SetDefault("tts.api_timeout_seconds", 120.0)
 	v.SetDefault("tts.online_backend", "dashscope")
+	v.SetDefault("tts.api_request_template", "")
+	v.SetDefault("tts.api_response_path", "")
+	v.SetDefault("tts.api_extra_headers", "")
 	v.SetDefault("tts.local_url", "http://127.0.0.1:8791")
 	v.SetDefault("tts.local_timeout_seconds", 1800.0)
 	v.SetDefault("tts.worker_count", 2)
@@ -248,6 +279,18 @@ func applyDefaults(v *viper.Viper) {
 	v.SetDefault("asr.local_url", "http://127.0.0.1:8792")
 	v.SetDefault("asr.local_timeout_seconds", 300.0)
 	v.SetDefault("asr.worker_count", 1)
+	// ASR online (mirrors TTS online). Only "generic" is wired today;
+	// the user supplies the request template and the JSONPath to the
+	// transcript so any OpenAI-Whisper-compatible gateway works.
+	v.SetDefault("asr.backend", "local")
+	v.SetDefault("asr.online_backend", "generic")
+	v.SetDefault("asr.api_url", "")
+	v.SetDefault("asr.api_key", "")
+	v.SetDefault("asr.api_model", "")
+	v.SetDefault("asr.api_timeout_seconds", 60.0)
+	v.SetDefault("asr.api_request_template", "")
+	v.SetDefault("asr.api_response_path", "")
+	v.SetDefault("asr.api_extra_headers", "")
 
 	v.SetDefault("assembler.worker_count", 1)
 }
@@ -280,9 +323,13 @@ func configFromViper(v *viper.Viper) Config {
 		TTSDType:                   v.GetString("tts.dtype"),
 		TTSAttention:               v.GetString("tts.attention"),
 		TTSAPIURL:                  v.GetString("tts.api_url"),
+		TTSAPIKey:                  v.GetString("tts.api_key"),
 		TTSAPIModel:                v.GetString("tts.api_model"),
 		TTSAPITimeoutSeconds:       v.GetFloat64("tts.api_timeout_seconds"),
 		TTSOnlineBackend:           v.GetString("tts.online_backend"),
+		TTSAPIRequestTemplate:      v.GetString("tts.api_request_template"),
+		TTSAPIResponsePath:         v.GetString("tts.api_response_path"),
+		TTSAPIExtraHeaders:         v.GetString("tts.api_extra_headers"),
 		TTSLocalURL:                v.GetString("tts.local_url"),
 		TTSLocalTimeoutSeconds:     v.GetFloat64("tts.local_timeout_seconds"),
 		TTSWorkerCount:             v.GetInt("tts.worker_count"),
@@ -299,6 +346,15 @@ func configFromViper(v *viper.Viper) Config {
 		ASRLocalURL:                v.GetString("asr.local_url"),
 		ASRLocalTimeoutSeconds:     v.GetFloat64("asr.local_timeout_seconds"),
 		ASRWorkerCount:             v.GetInt("asr.worker_count"),
+		ASRBackend:                 v.GetString("asr.backend"),
+		ASROnlineBackend:           v.GetString("asr.online_backend"),
+		ASRAPIURL:                  v.GetString("asr.api_url"),
+		ASRAPIKey:                  v.GetString("asr.api_key"),
+		ASRAPIModel:                v.GetString("asr.api_model"),
+		ASRAPITimeoutSeconds:       v.GetFloat64("asr.api_timeout_seconds"),
+		ASRAPIRequestTemplate:      v.GetString("asr.api_request_template"),
+		ASRAPIResponsePath:         v.GetString("asr.api_response_path"),
+		ASRAPIExtraHeaders:         v.GetString("asr.api_extra_headers"),
 		AssemblerWorkerCount:       v.GetInt("assembler.worker_count"),
 	}
 }

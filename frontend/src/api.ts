@@ -14,7 +14,7 @@ export interface RuntimeField {
   key: string;
   label: string;
   group: string;
-  type: "int" | "float" | "bool" | "text" | "select";
+  type: "int" | "float" | "bool" | "text" | "select" | "password" | "textarea";
   value: number | boolean | string;
   choices: readonly string[] | null;
   minimum: number | null;

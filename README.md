@@ -14,7 +14,7 @@
 ![Qwen3-TTS](https://img.shields.io/badge/Qwen3--TTS-1.7B-7C3AED)
 ![FFmpeg](https://img.shields.io/badge/FFmpeg-8.0-007808?logo=ffmpeg&logoColor=white)
 
-[✨ 核心能力](#features) · [🏗️ 架构](#architecture) · [🚀 快速开始](#quick-start) · [⚙️ 配置](#configuration) · [🛠️ 运维](#operations) · [❓ FAQ](#faq)
+[✨ 核心能力](#features) · [🏗️ 架构](#architecture) · [🚀 快速开始](#quick-start) · [⚙️ 配置](#configuration) · [🔌 第三方 API](#third-party-api) · [🛠️ 运维](#operations) · [❓ FAQ](#faq)
 
 ## 🧭 架构
 
@@ -25,9 +25,12 @@
 │ 浏览器   │ ────────► │ Go Controller                                │
 └──────────┘           │  ├─ HTTP / 状态机 / 任务队列 / 静态文件          │
                        │  ├─ TTS Worker (goroutine)                   │ ◄── SQLite WAL
-                       │  │     ├─ online → DashScope / OpenAI        │
+                       │  │     ├─ online → DashScope / OpenAI / 通用  │
+                       │  │     │          （generic HTTP 模板 = 第三方）│
                        │  │     └─ local  → Python TTS 服务            │
-                       │  ├─ ASR Worker (goroutine) → Python ASR 服务   │
+                       │  ├─ ASR Worker (goroutine)                   │
+                       │  │     ├─ online → 通用 HTTP 模板（第三方）     │
+                       │  │     └─ local  → Python ASR 服务            │
                        │  └─ Assembler Worker (goroutine) → FFmpeg     │
                        └──────────────────────────────────────────────┘
 ```
@@ -49,7 +52,9 @@ TXT / EPUB → 解析清洗 → Qwen3-TTS → faster-whisper 校验 → FFmpeg �
 | 📚 | **书稿解析** | TXT / EPUB，自动检测编码，校验 Zip Slip / 压缩炸弹 |
 | 🌏 | **多语言** | 中/英/日分别规范化分段，保护 URL、小数、缩写 |
 | 🎙️ | **三种声音** | 预设音色、参考音频克隆、自然语言 VoiceDesign |
-| 🛰️ | **TTS 双模** | `online`（DashScope/OpenAI）、`local`（Qwen3-TTS）、`auto` 回落 |
+| 🛰️ | **TTS 双模** | `online`（DashScope / OpenAI / **generic 第三方 API**）、`local`（Qwen3-TTS）、`auto` 回落 |
+| 🧠 | **ASR 同等化** | `online`（generic HTTP 模板 = 任意第三方 ASR）、`local`（faster-whisper）、`auto` 回落 |
+| 🔌 | **通用 HTTP 模板** | JSON 请求体占位符 + JSONPath 响应抽取，接入任意第三方 API 无需改代码 |
 | 🧠 | **分级校验** | 标准模式抽样 ASR，高质量全量；Small 初检 → Medium 复检 |
 | 🔁 | **自动重试** | 最多 3 次，每次切换种子，单段失败不阻塞整书 |
 | 🧬 | **指纹缓存** | SHA-256 哈希，参数变化自动失效 |
@@ -170,8 +175,9 @@ sudo chown -R app:app /data/models
 | 键 | 说明 | 默认值 |
 |----|------|--------|
 | `backend` | `online` / `local` / `auto` | `local` |
-| `online_backend` | `dashscope` / `openai` | `dashscope` |
+| `online_backend` | `dashscope` / `openai` / `generic` | `dashscope` |
 | `api_url` / `api_key` / `api_model` | 在线 TTS 配置 | — |
+| `api_request_template` / `api_response_path` / `api_extra_headers` | `generic` 模板字段，第三方 API 入口 | — |
 | `local_url` | 本地 Python TTS 服务 | `http://127.0.0.1:8791` |
 | `worker_count` | TTS 并发数 | `2` |
 
@@ -179,9 +185,16 @@ sudo chown -R app:app /data/models
 
 | 键 | 说明 | 默认值 |
 |----|------|--------|
-| `enabled` | 是否启用 ASR | `true` |
+| `enabled` | 是否启用 ASR 复核 | `true` |
+| `backend` | `online` / `local` / `auto`（与 `tts.backend` 完全对齐） | `local` |
+| `online_backend` | 当前仅 `generic`（第三方 API 入口） | `generic` |
+| `api_url` / `api_key` / `api_model` | 在线 ASR 配置 | — |
+| `api_request_template` / `api_response_path` / `api_extra_headers` | `generic` 模板字段 | — |
 | `local_url` | 本地 Python ASR 服务 | `http://127.0.0.1:8792` |
 | `accept_similarity` | 相似度阈值 | `0.78` |
+| `worker_count` | ASR 并发数 | `1` |
+
+> TTS 与 ASR 共享 `local / online / auto` 语义。`online` 模式在两侧均内置 `generic` provider，详见下方 [通用 HTTP 模板 / 第三方 API](#third-party-api)。
 
 </details>
 
@@ -195,6 +208,67 @@ INSTALL_WHISPER=0 ./ops/build-native.sh
 asr:
   enabled: false
 ```
+
+***
+
+<a id="third-party-api"></a>
+
+## 🔌 通用 HTTP 模板 / 第三方 API
+
+TTS 与 ASR 共享同一套**通用 HTTP 模板**机制：填写 `api_url` / `api_key` / `api_model`，再加上一段 JSON 请求模板和一条 JSONPath 响应路径，就能把任意第三方 HTTP 服务接进来，**无需改 Go 代码**。
+
+```text
+┌─────────────┐    POST (JSON 模板渲染)     ┌──────────────────────┐
+│ Go 控制器   │ ─────────────────────────► │  第三方 TTS / ASR API │
+│  generic    │ ◄───────────────────────── │  返回 JSON 响应        │
+│ dispatcher  │   JSONPath 抽取音频 / 文本   └──────────────────────┘
+└─────────────┘
+```
+
+### TTS generic 示例（对接 OpenAI 兼容 TTS）
+
+```yaml
+tts:
+  backend: online
+  online_backend: generic
+  api_url: https://api.example.com
+  api_key: sk-xxxxxxxx
+  api_model: my-tts-model
+  api_request_template: |
+    {
+      "model": "${api_model}",
+      "input": "${text}",
+      "voice": "${speaker}",
+      "response_format": "wav"
+    }
+  api_response_path: "$.audio_b64"          # base64 字符串字段
+  # api_response_path: "$.audio_url"        # 或远程音频 URL
+  api_extra_headers: "X-Trace-Id: audiobook" # 额外请求头
+```
+
+可用占位符：`${text}` `${speaker}` `${voice_mode}` `${language}` `${seed}` `${temperature}` `${top_p}` `${top_k}` `${repetition_penalty}` `${api_key}` `${api_model}`。
+
+### ASR generic 示例（对接 OpenAI Whisper / Azure / Groq）
+
+```yaml
+asr:
+  backend: online
+  online_backend: generic
+  api_url: https://api.openai.com/v1/audio/transcriptions
+  api_key: sk-xxxxxxxx
+  api_model: whisper-1
+  api_request_template: |
+    {
+      "model": "${api_model}",
+      "file": {"filename": "audio.wav", "data": "${audio_b64}"},
+      "language": "${language}"
+    }
+  api_response_path: "$.text"
+```
+
+可用占位符：`${audio_b64}` `${audio_size}` `${language}` `${model}` `${api_key}` `${api_model}`。
+
+> `api_key` 字段会明文写入 `config.yaml`；如需更高保密性，可在前端留空并通过 `AUDIOBOOK_TTS_API_KEY` / `AUDIOBOOK_ASR_API_KEY` 环境变量注入。详见 `internal/httptpl` 包。
 
 ***
 

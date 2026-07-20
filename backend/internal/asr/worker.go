@@ -1,19 +1,15 @@
-// Package asr hosts the Go-side ASR (speech recognition) validation
-// worker. The worker claims `validate_small` and `validate_medium`
-// tasks, transcribes the segment audio via the local Python
-// faster-whisper server, and writes back a similarity score plus
-// the transcript. There is no online ASR backend in this package —
-// every recogniser runs locally.
+// Package asr worker: drains validate_small / validate_medium tasks
+// from the queue, transcribes the segment audio via a Dispatcher
+// (local or online), and writes the similarity score + transcript
+// back to the segment row. The shape mirrors tts.Worker so both
+// stages have an identical control flow.
 package asr
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"sync"
 	"time"
@@ -25,64 +21,6 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-// Task is the subset of database.Task the worker uses.
-type Task = ttsTask
-
-type ttsTask = struct {
-	ID        string
-	JobID     string
-	Kind      string
-	SubjectID string
-	Payload   map[string]any
-}
-
-// We can't import internal/tts from this package without an import
-// cycle. Define a tiny alias type that mirrors the tts.Task shape we
-// need.
-
-// Queue mirrors tts.Queue without sharing the type so asr stays a
-// leaf package.
-type Queue interface {
-	ClaimTask(kind, driverID string) (Task, error)
-	CompleteTask(id string) error
-	FailTask(id, reason string, retry bool) error
-}
-
-// SegmentRepository abstracts segment + event writes the worker
-// performs.
-type SegmentRepository interface {
-	GetSegment(id string) (map[string]any, error)
-	PatchSegment(id string, patch SegmentPatch) error
-	Event(jobID *string, message, level, category string, data any) error
-}
-
-// SegmentPatch mirrors database.SegmentPatch but local to the
-// package.
-type SegmentPatch struct {
-	Status            string
-	AudioPath         *string
-	DurationSeconds   *float64
-	GenerationSeconds *float64
-	Validation        []byte
-	AsrText           *string
-	Similarity        *float64
-	Error             *string
-}
-
-// Client is the HTTP client to the Python ASR server. Production
-// binding lives in client.go; tests may inject a fake.
-type Client interface {
-	Transcribe(audio []byte, language, model string) (TranscribeResult, error)
-}
-
-// TranscribeResult is the response from the ASR server.
-type TranscribeResult struct {
-	Text             string
-	Language         string
-	Model            string
-	InferenceSeconds float64
-}
 
 // Assessor is the function that turns (modelText, transcript) into a
 // score. Defaults to character-similarity in this package; tests
@@ -104,7 +42,8 @@ type Options struct {
 	Cfg           config.Config
 	Queue         *queue.Manager
 	DB            *database.DB
-	Client        Client
+	Local         Dispatcher
+	Online        Dispatcher
 	Log           *zap.Logger
 	WorkerID      string
 	PollMS        int
@@ -153,7 +92,7 @@ func (w *Worker) run(ctx context.Context) {
 	defer w.wg.Done()
 	rq := &runtimeQueue{m: w.opts.Queue}
 	rr := &runtimeRepo{db: w.opts.DB}
-	w.opts.Log.Info("ASR worker started", zap.String("id", w.opts.WorkerID))
+	w.opts.Log.Info("ASR worker started", zap.String("id", w.opts.WorkerID), zap.String("mode", w.opts.Cfg.ASRBackend))
 	ticker := time.NewTicker(time.Duration(w.opts.PollMS) * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -216,14 +155,20 @@ func (w *Worker) processOne(task Task, rq Queue, rr SegmentRepository) error {
 	if err != nil {
 		return fmt.Errorf("读取音频失败: %w", err)
 	}
-	language, _ := seg["model_text"].(string)
-	_ = language // language is derived from the model text's language; the server falls back to "auto"
-	language = "zh"
+	// language is derived from the model text's language; the server falls back to "auto"
+	language := "zh"
 	model := "small"
 	if task.Kind == database.TaskKindValidateMed {
 		model = "medium"
 	}
-	transcript, err := w.opts.Client.Transcribe(audio, language, model)
+
+	// Pick a dispatcher based on the configured backend, mirroring
+	// tts.Worker.dispatch(). Auto mode tries online first.
+	dispatcher, err := w.pickDispatcher(model)
+	if err != nil {
+		return err
+	}
+	transcript, err := dispatcher.Transcribe(audio, language, model)
 	if err != nil {
 		_ = rr.Event(&task.JobID, fmt.Sprintf("ASR %s 失败：%s", model, err.Error()), "warning", "quality", nil)
 		return err
@@ -247,16 +192,17 @@ func (w *Worker) processOne(task Task, rq Queue, rr SegmentRepository) error {
 		"effective":  assessment.EffectiveSimilarity,
 		"reason":     assessment.Reason,
 		"duration":   transcript.InferenceSeconds,
+		"backend":    dispatcher.Kind(),
 	}
 	merged["asr_inference_seconds"] = transcript.InferenceSeconds
 	raw, _ := json.Marshal(merged)
 	sim := assessment.EffectiveSimilarity
 	asrText := transcript.Text
 	if err := rr.PatchSegment(segID, SegmentPatch{
-		Status:            string("completed"),
-		Validation:        raw,
-		AsrText:           &asrText,
-		Similarity:        &sim,
+		Status:     string("completed"),
+		Validation: raw,
+		AsrText:    &asrText,
+		Similarity: &sim,
 	}); err != nil {
 		return err
 	}
@@ -265,11 +211,47 @@ func (w *Worker) processOne(task Task, rq Queue, rr SegmentRepository) error {
 	}
 	_ = rr.Event(&task.JobID, fmt.Sprintf("片段 %s ASR %s 校验 %s（%.3f）", segID, model, outcomeLabel(assessment.Passed), assessment.EffectiveSimilarity),
 		eventLevel(assessment.Passed), "quality", map[string]any{
-			"task":     task.ID,
-			"model":    model,
+			"task":       task.ID,
+			"model":      model,
 			"similarity": assessment.EffectiveSimilarity,
+			"backend":    dispatcher.Kind(),
 		})
 	return nil
+}
+
+// pickDispatcher selects which Dispatcher to use for a task based on
+// the configured ASR backend. Auto mode falls back to local on
+// retriable failures (caller does not retry inside this function —
+// the queue's retry counter decides whether the worker gives up).
+func (w *Worker) pickDispatcher(_ string) (Dispatcher, error) {
+	switch w.opts.Cfg.ASRBackend {
+	case "local":
+		if w.opts.Local == nil {
+			return nil, fmt.Errorf("asr.backend=local 但未配置 asr.local_url")
+		}
+		return w.opts.Local, nil
+	case "online":
+		if w.opts.Online == nil {
+			return nil, fmt.Errorf("asr.backend=online 但未配置在线 ASR（api_url / api_request_template / api_response_path）")
+		}
+		return w.opts.Online, nil
+	case "auto":
+		if w.opts.Online != nil {
+			return w.opts.Online, nil
+		}
+		if w.opts.Local != nil {
+			return w.opts.Local, nil
+		}
+		return nil, fmt.Errorf("asr.backend=auto 但既未配置在线 ASR 也未配置本地 ASR")
+	default:
+		if w.opts.Local != nil {
+			return w.opts.Local, nil
+		}
+		if w.opts.Online != nil {
+			return w.opts.Online, nil
+		}
+		return nil, fmt.Errorf("未识别的 asr.backend=%q", w.opts.Cfg.ASRBackend)
+	}
 }
 
 func outcomeLabel(passed bool) string {
@@ -322,71 +304,4 @@ func (r *runtimeRepo) PatchSegment(id string, p SegmentPatch) error {
 }
 func (r *runtimeRepo) Event(jobID *string, message, level, category string, data any) error {
 	return r.db.Event(jobID, message, level, category, data)
-}
-
-// HTTPClient is the production Client. It POSTs audio bytes to the
-// local Python ASR server.
-type HTTPClient struct {
-	BaseURL string
-	HTTP    *http.Client
-}
-
-// NewHTTPClient constructs a default HTTP client.
-func NewHTTPClient(baseURL string, timeout time.Duration) *HTTPClient {
-	if timeout <= 0 {
-		timeout = 5 * time.Minute
-	}
-	return &HTTPClient{BaseURL: baseURL, HTTP: &http.Client{Timeout: timeout}}
-}
-
-// Transcribe satisfies the Client interface.
-func (c *HTTPClient) Transcribe(audio []byte, language, model string) (TranscribeResult, error) {
-	payload := map[string]any{
-		"audio_b64": base64.StdEncoding.EncodeToString(audio),
-		"language":  language,
-		"model":     model,
-	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return TranscribeResult{}, err
-	}
-	resp, err := c.HTTP.Post(c.BaseURL+"/transcribe", "application/json", asReader(raw))
-	if err != nil {
-		return TranscribeResult{}, err
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 400 {
-		return TranscribeResult{}, fmt.Errorf("ASR 服务返回 HTTP %d：%s", resp.StatusCode, string(body))
-	}
-	var out struct {
-		Text             string  `json:"text"`
-		Language         string  `json:"language"`
-		Model            string  `json:"model"`
-		InferenceSeconds float64 `json:"inference_seconds"`
-	}
-	if err := json.Unmarshal(body, &out); err != nil {
-		return TranscribeResult{}, fmt.Errorf("ASR 响应解析失败: %w", err)
-	}
-	return TranscribeResult{
-		Text:             out.Text,
-		Language:         out.Language,
-		Model:            out.Model,
-		InferenceSeconds: out.InferenceSeconds,
-	}, nil
-}
-
-type bytesReader struct {
-	b []byte
-	i int
-}
-
-func asReader(b []byte) *bytesReader { return &bytesReader{b: b} }
-func (r *bytesReader) Read(p []byte) (int, error) {
-	if r.i >= len(r.b) {
-		return 0, io.EOF
-	}
-	n := copy(p, r.b[r.i:])
-	r.i += n
-	return n, nil
 }

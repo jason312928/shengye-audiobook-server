@@ -41,6 +41,7 @@ func (a *API) settings(c *gin.Context) {
 		"device":          a.Cfg.TTSDevice,
 		"dtype":           a.Cfg.TTSDType,
 		"attention":       a.Cfg.TTSAttention,
+		"asr_backend":     a.Cfg.ASRBackend,
 		"asr_enabled":     a.Cfg.ASREnabled,
 		"loudness_lufs":   a.Cfg.LoudnessLUFS,
 		"true_peak_db":    a.Cfg.TruePeakDB,
@@ -84,10 +85,18 @@ func (a *API) runtimeFields() []runtimeField {
 		field("true_peak_db", "真实峰值（dB）", "任务与生成", "float", a.Cfg.TruePeakDB, nil, ptrFloat(-9), ptrFloat(-.1), "", "task.true_peak_db"),
 		field("pipeline_depth", "流水线深度", "任务与生成", "int", a.Cfg.PipelineDepth, nil, ptrFloat(1), ptrFloat(4), "", "task.pipeline_depth"),
 		field("worker_poll_seconds", "Worker 轮询间隔（秒）", "任务与生成", "float", a.Cfg.WorkerPollSeconds, nil, ptrFloat(.1), ptrFloat(30), "", "task.worker_poll_seconds"),
-		field("tts_backend", "TTS 后端", "TTS", "select", a.Cfg.TTSBackend, []string{"local", "openai", "dashscope"}, nil, nil, "本地模型、OpenAI 兼容接口或阿里云百炼 DashScope", "tts.backend"),
+		field("tts_backend", "TTS 后端", "TTS", "select", a.Cfg.TTSBackend, []string{"local", "online", "auto"}, nil, nil, "本地 Qwen3-TTS、在线 TTS API 或 auto（在线优先 + 本地回落）", "tts.backend"),
+		field("tts_online_backend", "TTS 在线 provider", "TTS", "select", a.Cfg.TTSOnlineBackend, []string{"dashscope", "openai", "generic"}, nil, nil, "阿里百炼 / OpenAI 兼容 / 通用 HTTP 模板（第三方 API 入口）", "tts.online_backend"),
 		field("tts_api_url", "远程 TTS 地址", "TTS", "text", a.Cfg.TTSAPIURL, nil, nil, nil, "", "tts.api_url"),
+		field("tts_api_key", "远程 TTS API Key", "TTS", "password", a.Cfg.TTSAPIKey, nil, nil, nil, "明文写入 config.yaml；留空时回退到环境变量 AUDIOBOOK_TTS_API_KEY", "tts.api_key"),
 		field("tts_api_model", "远程 TTS 模型", "TTS", "text", a.Cfg.TTSAPIModel, nil, nil, nil, "", "tts.api_model"),
 		field("tts_api_timeout_seconds", "远程请求超时（秒）", "TTS", "float", a.Cfg.TTSAPITimeoutSeconds, nil, ptrFloat(1), ptrFloat(3600), "", "tts.api_timeout_seconds"),
+		field("tts_api_request_template", "TTS generic 请求体模板", "TTS", "textarea", a.Cfg.TTSAPIRequestTemplate, nil, nil, nil, "JSON 字符串；可用占位符 ${text} ${speaker} ${voice_mode} ${language} ${seed} ${temperature} ${top_p} ${top_k} ${repetition_penalty} ${api_key} ${api_model}", "tts.api_request_template"),
+		field("tts_api_response_path", "TTS generic 响应字段 JSONPath", "TTS", "text", a.Cfg.TTSAPIResponsePath, nil, nil, nil, "如 $.audio_b64（base64 内联）或 $.audio_url（下载链接）", "tts.api_response_path"),
+		field("tts_api_extra_headers", "TTS generic 附加请求头", "TTS", "textarea", a.Cfg.TTSAPIExtraHeaders, nil, nil, nil, "K1: V1\\nK2: V2（一行一对）", "tts.api_extra_headers"),
+		field("tts_local_url", "本地 TTS 服务地址", "TTS", "text", a.Cfg.TTSLocalURL, nil, nil, nil, "", "tts.local_url"),
+		field("tts_local_timeout_seconds", "本地 TTS 请求超时（秒）", "TTS", "float", a.Cfg.TTSLocalTimeoutSeconds, nil, ptrFloat(1), ptrFloat(3600), "", "tts.local_timeout_seconds"),
+		field("tts_worker_count", "TTS Worker 并行数", "TTS", "int", a.Cfg.TTSWorkerCount, nil, ptrFloat(1), ptrFloat(8), "", "tts.worker_count"),
 		field("tts_model_preset", "预设声音模型", "TTS", "text", a.Cfg.TTSModelPreset, nil, nil, nil, "", "tts.model_preset"),
 		field("tts_model_clone", "克隆声音模型", "TTS", "text", a.Cfg.TTSModelClone, nil, nil, nil, "", "tts.model_clone"),
 		field("tts_model_design", "描述声音模型", "TTS", "text", a.Cfg.TTSModelDesign, nil, nil, nil, "", "tts.model_design"),
@@ -95,6 +104,15 @@ func (a *API) runtimeFields() []runtimeField {
 		field("tts_dtype", "TTS 计算精度", "TTS", "select", a.Cfg.TTSDType, []string{"float16", "bfloat16", "float32"}, nil, nil, "", "tts.dtype"),
 		field("tts_attention", "Attention 实现", "TTS", "select", a.Cfg.TTSAttention, []string{"sdpa", "eager", "flash_attention_2"}, nil, nil, "", "tts.attention"),
 		field("asr_enabled", "启用 ASR 复核", "ASR 复核", "bool", a.Cfg.ASREnabled, nil, nil, nil, "", "asr.enabled"),
+		field("asr_backend", "ASR 后端", "ASR 复核", "select", a.Cfg.ASRBackend, []string{"local", "online", "auto"}, nil, nil, "本地 faster-whisper、在线 ASR API 或 auto（在线优先 + 本地回落）", "asr.backend"),
+		field("asr_online_backend", "ASR 在线 provider", "ASR 复核", "select", a.Cfg.ASROnlineBackend, []string{"generic"}, nil, nil, "通用 HTTP 模板（第三方 API 入口；可对接 OpenAI Whisper / Azure / Groq 等）", "asr.online_backend"),
+		field("asr_api_url", "远程 ASR 地址", "ASR 复核", "text", a.Cfg.ASRAPIURL, nil, nil, nil, "", "asr.api_url"),
+		field("asr_api_key", "远程 ASR API Key", "ASR 复核", "password", a.Cfg.ASRAPIKey, nil, nil, nil, "明文写入 config.yaml；留空时回退到环境变量 AUDIOBOOK_ASR_API_KEY", "asr.api_key"),
+		field("asr_api_model", "远程 ASR 模型", "ASR 复核", "text", a.Cfg.ASRAPIModel, nil, nil, nil, "", "asr.api_model"),
+		field("asr_api_timeout_seconds", "远程 ASR 请求超时（秒）", "ASR 复核", "float", a.Cfg.ASRAPITimeoutSeconds, nil, ptrFloat(1), ptrFloat(3600), "", "asr.api_timeout_seconds"),
+		field("asr_api_request_template", "ASR generic 请求体模板", "ASR 复核", "textarea", a.Cfg.ASRAPIRequestTemplate, nil, nil, nil, "JSON 字符串；占位符 ${audio_b64} ${audio_size} ${language} ${model} ${api_key} ${api_model}", "asr.api_request_template"),
+		field("asr_api_response_path", "ASR generic 响应字段 JSONPath", "ASR 复核", "text", a.Cfg.ASRAPIResponsePath, nil, nil, nil, "如 $.text 或 $.data.text", "asr.api_response_path"),
+		field("asr_api_extra_headers", "ASR generic 附加请求头", "ASR 复核", "textarea", a.Cfg.ASRAPIExtraHeaders, nil, nil, nil, "K1: V1\\nK2: V2（一行一对）", "asr.api_extra_headers"),
 		field("asr_model", "ASR 模型（小）", "ASR 复核", "text", a.Cfg.ASRModel, nil, nil, nil, "", "asr.model"),
 		field("asr_model_medium", "ASR 模型（中）", "ASR 复核", "text", a.Cfg.ASRModelMedium, nil, nil, nil, "", "asr.model_medium"),
 		field("asr_device", "ASR 计算设备", "ASR 复核", "select", a.Cfg.ASRDevice, []string{"cpu", "cuda"}, nil, nil, "", "asr.device"),
@@ -104,6 +122,8 @@ func (a *API) runtimeFields() []runtimeField {
 		field("asr_medium_beam_size", "中模型 beam", "ASR 复核", "int", a.Cfg.ASRMediumBeamSize, nil, ptrFloat(1), ptrFloat(10), "", "asr.medium_beam_size"),
 		field("asr_accept_similarity", "接受相似度", "ASR 复核", "float", a.Cfg.ASRAcceptSimilarity, nil, ptrFloat(0), ptrFloat(1), "", "asr.accept_similarity"),
 		field("asr_short_phonetic_similarity", "短句语音相似度", "ASR 复核", "float", a.Cfg.ASRShortPhoneticSimilarity, nil, ptrFloat(0), ptrFloat(1), "", "asr.short_phonetic_similarity"),
+		field("asr_local_url", "本地 ASR 服务地址", "ASR 复核", "text", a.Cfg.ASRLocalURL, nil, nil, nil, "", "asr.local_url"),
+		field("asr_local_timeout_seconds", "本地 ASR 请求超时（秒）", "ASR 复核", "float", a.Cfg.ASRLocalTimeoutSeconds, nil, ptrFloat(1), ptrFloat(3600), "", "asr.local_timeout_seconds"),
 		field("asr_worker_count", "ASR Worker 并行数", "ASR 复核", "int", a.Cfg.ASRWorkerCount, nil, ptrFloat(1), ptrFloat(8), "", "asr.worker_count"),
 	}
 }
@@ -198,12 +218,28 @@ func applyConfigUpdates(cfg *config.Config, updates map[string]configUpdate) {
 			cfg.WorkerPollSeconds = u.Raw.(float64)
 		case "tts.backend":
 			cfg.TTSBackend = u.Raw.(string)
+		case "tts.online_backend":
+			cfg.TTSOnlineBackend = u.Raw.(string)
 		case "tts.api_url":
 			cfg.TTSAPIURL = u.Raw.(string)
+		case "tts.api_key":
+			cfg.TTSAPIKey = u.Raw.(string)
 		case "tts.api_model":
 			cfg.TTSAPIModel = u.Raw.(string)
 		case "tts.api_timeout_seconds":
 			cfg.TTSAPITimeoutSeconds = u.Raw.(float64)
+		case "tts.api_request_template":
+			cfg.TTSAPIRequestTemplate = u.Raw.(string)
+		case "tts.api_response_path":
+			cfg.TTSAPIResponsePath = u.Raw.(string)
+		case "tts.api_extra_headers":
+			cfg.TTSAPIExtraHeaders = u.Raw.(string)
+		case "tts.local_url":
+			cfg.TTSLocalURL = u.Raw.(string)
+		case "tts.local_timeout_seconds":
+			cfg.TTSLocalTimeoutSeconds = u.Raw.(float64)
+		case "tts.worker_count":
+			cfg.TTSWorkerCount = u.Raw.(int)
 		case "tts.model_preset":
 			cfg.TTSModelPreset = u.Raw.(string)
 		case "tts.model_clone":
@@ -218,6 +254,24 @@ func applyConfigUpdates(cfg *config.Config, updates map[string]configUpdate) {
 			cfg.TTSAttention = u.Raw.(string)
 		case "asr.enabled":
 			cfg.ASREnabled = u.Raw.(bool)
+		case "asr.backend":
+			cfg.ASRBackend = u.Raw.(string)
+		case "asr.online_backend":
+			cfg.ASROnlineBackend = u.Raw.(string)
+		case "asr.api_url":
+			cfg.ASRAPIURL = u.Raw.(string)
+		case "asr.api_key":
+			cfg.ASRAPIKey = u.Raw.(string)
+		case "asr.api_model":
+			cfg.ASRAPIModel = u.Raw.(string)
+		case "asr.api_timeout_seconds":
+			cfg.ASRAPITimeoutSeconds = u.Raw.(float64)
+		case "asr.api_request_template":
+			cfg.ASRAPIRequestTemplate = u.Raw.(string)
+		case "asr.api_response_path":
+			cfg.ASRAPIResponsePath = u.Raw.(string)
+		case "asr.api_extra_headers":
+			cfg.ASRAPIExtraHeaders = u.Raw.(string)
 		case "asr.model":
 			cfg.ASRModel = u.Raw.(string)
 		case "asr.model_medium":
@@ -236,6 +290,10 @@ func applyConfigUpdates(cfg *config.Config, updates map[string]configUpdate) {
 			cfg.ASRAcceptSimilarity = u.Raw.(float64)
 		case "asr.short_phonetic_similarity":
 			cfg.ASRShortPhoneticSimilarity = u.Raw.(float64)
+		case "asr.local_url":
+			cfg.ASRLocalURL = u.Raw.(string)
+		case "asr.local_timeout_seconds":
+			cfg.ASRLocalTimeoutSeconds = u.Raw.(float64)
 		case "asr.worker_count":
 			cfg.ASRWorkerCount = u.Raw.(int)
 		}
@@ -253,7 +311,7 @@ func parseRuntime(f runtimeField, value any) (any, error) {
 		}
 		return v, nil
 	}
-	if f.Type == "text" || f.Type == "select" {
+	if f.Type == "text" || f.Type == "select" || f.Type == "password" || f.Type == "textarea" {
 		v, ok := value.(string)
 		if !ok {
 			return nil, fmt.Errorf("%s 必须是文本", f.Label)

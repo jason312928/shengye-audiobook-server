@@ -112,6 +112,11 @@ if (-not (Test-Path -LiteralPath $viteBin)) {
     if ($LASTEXITCODE -ne 0) { throw "前端依赖安装失败" }
 }
 
+# ── Build frontend ───────────────────────────────────────────────────
+Write-Host "正在构建前端..."
+& cmd /c "$pnpmPath -C `"$frontendDir`" run build"
+if ($LASTEXITCODE -ne 0) { throw "前端构建失败" }
+
 # ── Resolve TTS / ASR dispatch mode from config ──────────────────────
 $ttsBackend = Read-YamlValue -YamlPath $configFile -Section "tts" -Key "backend"
 if (-not $ttsBackend) {
@@ -129,7 +134,6 @@ $apiBinary = Join-Path $projectDir "backend\audiobook-api.exe"
 $apiProc = $null
 $modelProcs = @()
 $modelUrls = @{}
-$viteProc = $null
 
 try {
     # 1. Build Go backend
@@ -193,15 +197,8 @@ try {
         -WorkingDirectory $projectDir `
         -NoNewWindow -PassThru
 
-    # 4. Start Vite dev server (frontend)
-    Write-Host "正在启动 Vite 开发服务器..."
-    $viteProc = Start-Process -FilePath cmd.exe `
-        -ArgumentList "/c", "`"$pnpmPath`" -C `"$frontendDir`" run dev" `
-        -PassThru
-
     Write-Host "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    Write-Host "  后端 API ：http://127.0.0.1:$port/"
-    Write-Host "  前端界面：http://127.0.0.1:5173/"
+    Write-Host "  服务地址：http://127.0.0.1:$port/"
     if ($modelUrls["tts"]) { Write-Host "  TTS 模型 ：$($modelUrls["tts"])" }
     if ($modelUrls["asr"]) { Write-Host "  ASR 模型 ：$($modelUrls["asr"])" }
     Write-Host "  按 Ctrl+C 停止所有服务"
@@ -220,11 +217,6 @@ catch {
     Write-Host "`n[错误] $($_.Exception.Message)"
 }
 finally {
-    # Stop Vite first (no graceful needed)
-    if ($viteProc -and -not $viteProc.HasExited) {
-        Write-Host "正在停止 Vite 开发服务器 (PID $($viteProc.Id))..."
-        Stop-Child -Proc $viteProc -Name "Vite" -GraceMs 2000
-    }
     # Stop Go API
     if ($apiProc -and -not $apiProc.HasExited) {
         Write-Host "正在停止 Controller (PID $($apiProc.Id))..."

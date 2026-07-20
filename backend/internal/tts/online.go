@@ -27,28 +27,57 @@ var dashScopeVoiceAliases = map[string]string{
 }
 
 // OnlineDispatcher calls a remote TTS HTTP API. The provider is
-// selected by config.TTSBackend: "openai" or "dashscope".
+// selected by config.TTSOnlineBackend: "openai", "dashscope" or
+// "generic". The first two are first-party clients with hard-coded
+// request/response shapes; "generic" defers to genericDispatcher
+// (generic.go) which uses a user-supplied JSON body template and a
+// JSONPath to locate the audio in the response. The generic path
+// is the third-party escape hatch: any HTTP service that takes a
+// JSON request and returns audio bytes (or a URL) can be plugged
+// in without code changes.
 type OnlineDispatcher struct {
-	apiURL  string
-	apiKey  string
-	model   string
-	backend string // "openai" | "dashscope"
-	http    *http.Client
-	log     *zap.Logger
+	apiURL       string
+	apiKey       string
+	apiModel     string
+	backend      string // "openai" | "dashscope" | "generic"
+	requestTpl   string
+	responsePath string
+	extraHeaders string
+	http         *http.Client
+	log          *zap.Logger
 }
 
-// NewOnlineDispatcher constructs a dispatcher from config.
-func NewOnlineDispatcher(apiURL, apiKey, model, backend string, timeout time.Duration, log *zap.Logger) *OnlineDispatcher {
-	if timeout <= 0 {
-		timeout = 120 * time.Second
+// NewOnlineDispatcher constructs a dispatcher from config. The
+// generic-only fields (request template, response path, extra
+// headers) are passed in from the config layer; this constructor
+// keeps the signature compact by accepting a struct.
+type OnlineOptions struct {
+	APIURL       string
+	APIKey       string
+	APIModel     string
+	Backend      string
+	RequestTpl   string
+	ResponsePath string
+	ExtraHeaders string
+	Timeout      time.Duration
+	Log          *zap.Logger
+}
+
+// NewOnlineDispatcher constructs a dispatcher from options.
+func NewOnlineDispatcher(opts OnlineOptions) *OnlineDispatcher {
+	if opts.Timeout <= 0 {
+		opts.Timeout = 120 * time.Second
 	}
 	return &OnlineDispatcher{
-		apiURL:  apiURL,
-		apiKey:  apiKey,
-		model:   model,
-		backend: backend,
-		http:    &http.Client{Timeout: timeout},
-		log:     log,
+		apiURL:       opts.APIURL,
+		apiKey:       opts.APIKey,
+		apiModel:     opts.APIModel,
+		backend:      opts.Backend,
+		requestTpl:   opts.RequestTpl,
+		responsePath: opts.ResponsePath,
+		extraHeaders: opts.ExtraHeaders,
+		http:         &http.Client{Timeout: opts.Timeout},
+		log:          opts.Log,
 	}
 }
 
@@ -57,10 +86,15 @@ func (d *OnlineDispatcher) Kind() string { return "online" }
 
 // Render implements the Dispatcher interface.
 func (d *OnlineDispatcher) Render(req Request) (Result, error) {
-	if d.backend == "dashscope" {
+	switch d.backend {
+	case "dashscope":
 		return d.renderDashScope(req)
+	case "openai":
+		return d.renderOpenAI(req)
+	case "generic":
+		return newGenericDispatcher(d.apiURL, d.apiKey, d.apiModel, d.requestTpl, d.responsePath, d.extraHeaders, d.http.Timeout).Render(req)
 	}
-	return d.renderOpenAI(req)
+	return Result{}, fmt.Errorf("未知的 TTS online_backend=%q（期望 dashscope / openai / generic）", d.backend)
 }
 
 // ── DashScope ─────────────────────────────────────────────────────────
@@ -78,7 +112,7 @@ func (d *OnlineDispatcher) dashScopePayload(req Request) map[string]any {
 		input["language_type"] = language
 	}
 	return map[string]any{
-		"model": d.model,
+		"model": d.apiModel,
 		"input": input,
 	}
 }
@@ -99,7 +133,7 @@ func (d *OnlineDispatcher) dashScopeEndpoint() string {
 }
 
 func (d *OnlineDispatcher) renderDashScope(req Request) (Result, error) {
-	if d.model == "" {
+	if d.apiModel == "" {
 		return Result{}, fmt.Errorf("dashscope 需要配置 tts.api_model")
 	}
 	body, err := json.Marshal(d.dashScopePayload(req))
@@ -183,7 +217,7 @@ func (d *OnlineDispatcher) fetchDashScopeAudio(url string) (Result, error) {
 		GenerationSeconds: 0,
 		Validation: map[string]any{
 			"tts_backend":     "dashscope",
-			"tts_model":       d.model,
+			"tts_model":       d.apiModel,
 			"remote_response": true,
 		},
 	}, nil
@@ -247,14 +281,14 @@ func (d *OnlineDispatcher) openAIEndpoint() string {
 }
 
 func (d *OnlineDispatcher) renderOpenAI(req Request) (Result, error) {
-	if d.model == "" {
+	if d.apiModel == "" {
 		return Result{}, fmt.Errorf("openai 兼容后端需要配置 tts.api_model")
 	}
 	if req.VoiceMode != "preset" {
 		return Result{}, fmt.Errorf("openai 兼容后端目前仅支持预设音色")
 	}
 	payload := map[string]any{
-		"model":           d.model,
+		"model":           d.apiModel,
 		"input":           req.Text,
 		"voice":           req.Speaker,
 		"response_format": "wav",
@@ -315,7 +349,7 @@ func (d *OnlineDispatcher) renderOpenAI(req Request) (Result, error) {
 		GenerationSeconds: 0,
 		Validation: map[string]any{
 			"tts_backend":     "openai",
-			"tts_model":       d.model,
+			"tts_model":       d.apiModel,
 			"remote_response": true,
 		},
 	}, nil

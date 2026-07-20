@@ -74,14 +74,17 @@ func main() {
 		localDispatcher  tts.Dispatcher
 	)
 	if cfg.TTSAPIURL != "" && (cfg.TTSBackend == "online" || cfg.TTSBackend == "auto") {
-		onlineDispatcher = tts.NewOnlineDispatcher(
-			cfg.TTSAPIURL,
-			envOr("AUDIOBOOK_TTS_API_KEY", ""),
-			cfg.TTSAPIModel,
-			cfg.TTSOnlineBackend,
-			time.Duration(cfg.TTSAPITimeoutSeconds*float64(time.Second)),
-			obs.Logger.Named("tts-online"),
-		)
+		onlineDispatcher = tts.NewOnlineDispatcher(tts.OnlineOptions{
+			APIURL:       cfg.TTSAPIURL,
+			APIKey:       firstNonEmpty(cfg.TTSAPIKey, envOr("AUDIOBOOK_TTS_API_KEY", "")),
+			APIModel:     cfg.TTSAPIModel,
+			Backend:      cfg.TTSOnlineBackend,
+			RequestTpl:   cfg.TTSAPIRequestTemplate,
+			ResponsePath: cfg.TTSAPIResponsePath,
+			ExtraHeaders: cfg.TTSAPIExtraHeaders,
+			Timeout:      time.Duration(cfg.TTSAPITimeoutSeconds * float64(time.Second)),
+			Log:          obs.Logger.Named("tts-online"),
+		})
 	}
 	if cfg.TTSLocalURL != "" && (cfg.TTSBackend == "local" || cfg.TTSBackend == "auto") {
 		localDispatcher = tts.NewLocalDispatcher(
@@ -89,6 +92,35 @@ func main() {
 			time.Duration(cfg.TTSLocalTimeoutSeconds*float64(time.Second)),
 			obs.Logger.Named("tts-local"),
 		)
+	}
+
+	// Construct the ASR dispatchers. The shape mirrors TTS:
+	// local + online + auto. Online today is generic-only; the
+	// user fills api_request_template + api_response_path. We
+	// still only build the online dispatcher when the user opted
+	// into online (or auto) and provided an api_url, so a
+	// misconfiguration is loud and not silent.
+	var (
+		asrLocal  asr.Dispatcher
+		asrOnline asr.Dispatcher
+	)
+	if cfg.ASRLocalURL != "" && (cfg.ASRBackend == "local" || cfg.ASRBackend == "auto") {
+		asrLocal = asr.NewLocalDispatcher(
+			cfg.ASRLocalURL,
+			time.Duration(cfg.ASRLocalTimeoutSeconds*float64(time.Second)),
+		)
+	}
+	if cfg.ASRAPIURL != "" && (cfg.ASRBackend == "online" || cfg.ASRBackend == "auto") {
+		asrOnline = asr.NewOnlineDispatcher(asr.OnlineOptions{
+			APIURL:        cfg.ASRAPIURL,
+			APIKey:        firstNonEmpty(cfg.ASRAPIKey, envOr("AUDIOBOOK_ASR_API_KEY", "")),
+			APIModel:      cfg.ASRAPIModel,
+			RequestTpl:    cfg.ASRAPIRequestTemplate,
+			ResponsePath:  cfg.ASRAPIResponsePath,
+			ExtraHeaders:  cfg.ASRAPIExtraHeaders,
+			Timeout:       time.Duration(cfg.ASRAPITimeoutSeconds * float64(time.Second)),
+			ProviderLabel: cfg.ASROnlineBackend,
+		})
 	}
 
 	// Spin up the in-process workers. Each Start returns a *Worker
@@ -120,16 +152,13 @@ func main() {
 	if asrCount <= 0 {
 		asrCount = 1
 	}
-	asrClient := asr.NewHTTPClient(
-		cfg.ASRLocalURL,
-		time.Duration(cfg.ASRLocalTimeoutSeconds*float64(time.Second)),
-	)
 	for i := 0; i < asrCount; i++ {
 		asrWorkers = append(asrWorkers, asr.Start(asr.Options{
 			Cfg:           cfg,
 			Queue:         q,
 			DB:            db,
-			Client:        asrClient,
+			Local:         asrLocal,
+			Online:        asrOnline,
 			Log:           obs.Logger.Named("asr-worker"),
 			WorkerID:      "asr-worker-" + strconv.Itoa(i+1),
 			AcceptSim:     cfg.ASRAcceptSimilarity,
@@ -151,7 +180,7 @@ func main() {
 	router, apiLayer := api.New(cfg, db, obs)
 	apiLayer.SetWorkersReady(len(ttsWorkers), len(asrWorkers), 1)
 	apiLayer.SetWorkerDetail("tts", ttsDispatchDetail(cfg, onlineDispatcher, localDispatcher))
-	apiLayer.SetWorkerDetail("asr", "faster-whisper @ "+cfg.ASRLocalURL)
+	apiLayer.SetWorkerDetail("asr", asrDispatchDetail(cfg, asrLocal, asrOnline))
 	apiLayer.SetWorkerDetail("assembler", "ffmpeg 本地编码")
 
 	srv := &http.Server{
@@ -191,6 +220,8 @@ func main() {
 		zap.String("tts_backend", cfg.TTSBackend),
 		zap.String("tts_online_provider", cfg.TTSOnlineBackend),
 		zap.String("tts_local_url", cfg.TTSLocalURL),
+		zap.String("asr_backend", cfg.ASRBackend),
+		zap.String("asr_online_provider", cfg.ASROnlineBackend),
 		zap.String("asr_local_url", cfg.ASRLocalURL),
 	)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -225,6 +256,48 @@ func ttsDispatchDetail(cfg config.Config, online, local tts.Dispatcher) string {
 		return strings.Join(parts, " → ")
 	}
 	return cfg.TTSBackend
+}
+
+// asrDispatchDetail mirrors ttsDispatchDetail for the ASR stage. The
+// "online" half always says which provider (currently "generic"
+// only) so the UI can show "online / generic" without inventing
+// strings in the health endpoint.
+func asrDispatchDetail(cfg config.Config, local, online asr.Dispatcher) string {
+	switch cfg.ASRBackend {
+	case "online":
+		if online == nil {
+			return "online（未配置 api_url）"
+		}
+		return "online / " + cfg.ASROnlineBackend
+	case "local":
+		if local == nil {
+			return "local（未配置 local_url）"
+		}
+		return "local / faster-whisper"
+	case "auto":
+		parts := []string{"auto"}
+		if online != nil {
+			parts = append(parts, cfg.ASROnlineBackend)
+		}
+		if local != nil {
+			parts = append(parts, "local")
+		}
+		return strings.Join(parts, " → ")
+	}
+	return cfg.ASRBackend
+}
+
+// firstNonEmpty returns the first non-empty string in values, or "" if
+// every value is empty. Used so the YAML api_key wins but the
+// AUDIOBOOK_*_API_KEY env var is the fallback for container
+// deployments that prefer not to put secrets on disk.
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func envOr(k, def string) string {

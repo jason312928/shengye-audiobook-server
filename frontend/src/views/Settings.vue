@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { onBeforeUnmount, onMounted } from "vue";
+import { storeToRefs } from "pinia";
 import { api } from "../api";
 import { usePolling } from "../composables/usePolling";
+import { useRuntimeSettingsStore } from "../stores/runtimeSettings";
+import { routeNames } from "../router";
 import Icon from "../components/Icon.vue";
 
 const labels: Record<string, string> = {
@@ -41,19 +44,20 @@ function statusLabel(status: string): string {
 }
 
 const health = usePolling(api.health, 5000);
+const store = useRuntimeSettingsStore();
+const { configPath } = storeToRefs(store);
 
-onMounted(() => { void health.refresh(); });
+onMounted(() => { void health.refresh(); void store.refresh(); store.startPolling(60000); });
+onBeforeUnmount(() => { store.stopPolling(); });
 </script>
 
 <template>
   <div class="page settings-page flex flex-col gap-8">
 
     <!-- ── Page Header ── -->
-    <header class="flex items-start justify-between gap-6 flex-wrap">
-      <div>
-        <h1 class="text-3xl font-bold tracking-tight">设置</h1>
-        <p class="mt-2 text-sm text-base-content/60">查看本机服务与依赖组件的健康状态。</p>
-      </div>
+    <header>
+      <h1 class="text-3xl font-bold tracking-tight">系统状态</h1>
+      <p class="mt-2 text-sm text-base-content/60">查看服务健康状态、配置位置与服务版本信息。</p>
     </header>
 
     <!-- ════════════════════════════════════════════
@@ -61,7 +65,7 @@ onMounted(() => { void health.refresh(); });
          ════════════════════════════════════════════ -->
     <section>
       <div class="flex items-baseline justify-between gap-4 mb-4">
-        <span class="font-semibold">系统健康</span>
+        <span class="font-semibold">组件健康</span>
         <small class="text-xs text-base-content/50">每 5 秒更新</small>
       </div>
 
@@ -108,5 +112,33 @@ onMounted(() => { void health.refresh(); });
       </ul>
     </section>
 
+    <!-- ════════════════════════════════════════════
+         Configuration Info
+         ════════════════════════════════════════════ -->
+    <section>
+      <div class="flex items-baseline justify-between gap-4 mb-4">
+        <span class="font-semibold">配置信息</span>
+      </div>
+      <div class="card bg-base-100 shadow-sm border border-base-300">
+        <div class="card-body gap-5 p-6">
+          <div v-if="configPath" class="flex flex-col gap-1.5">
+            <span class="text-xs uppercase tracking-wide text-base-content/50">配置文件位置</span>
+            <code class="badge badge-ghost badge-lg font-mono self-start">{{ configPath }}</code>
+          </div>
+          <div class="alert bg-base-200 border border-base-300 text-sm">
+            <Icon name="settings" :size="16" />
+            <span>
+              TTS / ASR 后端、模型、worker 数量、第三方 API、任务与生成参数等可编辑配置已迁移到
+              <RouterLink :to="{ name: routeNames.models }" class="link link-primary font-medium">模型设置</RouterLink>
+              页面。
+            </span>
+          </div>
+          <div class="alert alert-warning text-sm">
+            <Icon name="alert" :size="16" />
+            <span>所有配置修改保存后会写入 <code class="badge badge-ghost badge-sm font-mono">config.yaml</code>，需重启 <code class="badge badge-ghost badge-sm font-mono">audiobook-api</code> 服务后生效。</span>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 </template>

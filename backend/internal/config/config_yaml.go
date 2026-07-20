@@ -56,6 +56,9 @@ type yamlTTS struct {
 	APIModel            string  `yaml:"api_model"`
 	APITimeoutSeconds   float64 `yaml:"api_timeout_seconds"`
 	OnlineBackend       string  `yaml:"online_backend"`
+	APIRequestTemplate  string  `yaml:"api_request_template"`
+	APIResponsePath     string  `yaml:"api_response_path"`
+	APIExtraHeaders     string  `yaml:"api_extra_headers"`
 	LocalURL            string  `yaml:"local_url"`
 	LocalTimeoutSeconds float64 `yaml:"local_timeout_seconds"`
 	WorkerCount         int     `yaml:"worker_count"`
@@ -75,6 +78,16 @@ type yamlASR struct {
 	LocalURL                string  `yaml:"local_url"`
 	LocalTimeoutSeconds     float64 `yaml:"local_timeout_seconds"`
 	WorkerCount             int     `yaml:"worker_count"`
+	// Online (mirrors TTSOnline). Today only "generic" is wired.
+	Backend            string  `yaml:"backend"`
+	OnlineBackend      string  `yaml:"online_backend"`
+	APIURL             string  `yaml:"api_url"`
+	APIKey             string  `yaml:"api_key"`
+	APIModel           string  `yaml:"api_model"`
+	APITimeoutSeconds  float64 `yaml:"api_timeout_seconds"`
+	APIRequestTemplate string  `yaml:"api_request_template"`
+	APIResponsePath    string  `yaml:"api_response_path"`
+	APIExtraHeaders    string  `yaml:"api_extra_headers"`
 }
 
 type yamlAssembler struct {
@@ -116,9 +129,13 @@ func (c Config) toYAML() yamlSections {
 			DType:               c.TTSDType,
 			Attention:           c.TTSAttention,
 			APIURL:              c.TTSAPIURL,
+			APIKey:              c.TTSAPIKey,
 			APIModel:            c.TTSAPIModel,
 			APITimeoutSeconds:   c.TTSAPITimeoutSeconds,
 			OnlineBackend:       c.TTSOnlineBackend,
+			APIRequestTemplate:  c.TTSAPIRequestTemplate,
+			APIResponsePath:     c.TTSAPIResponsePath,
+			APIExtraHeaders:     c.TTSAPIExtraHeaders,
 			LocalURL:            c.TTSLocalURL,
 			LocalTimeoutSeconds: c.TTSLocalTimeoutSeconds,
 			WorkerCount:         c.TTSWorkerCount,
@@ -137,6 +154,15 @@ func (c Config) toYAML() yamlSections {
 			LocalURL:                c.ASRLocalURL,
 			LocalTimeoutSeconds:     c.ASRLocalTimeoutSeconds,
 			WorkerCount:             c.ASRWorkerCount,
+			Backend:                 c.ASRBackend,
+			OnlineBackend:           c.ASROnlineBackend,
+			APIURL:                  c.ASRAPIURL,
+			APIKey:                  c.ASRAPIKey,
+			APIModel:                c.ASRAPIModel,
+			APITimeoutSeconds:       c.ASRAPITimeoutSeconds,
+			APIRequestTemplate:      c.ASRAPIRequestTemplate,
+			APIResponsePath:         c.ASRAPIResponsePath,
+			APIExtraHeaders:         c.ASRAPIExtraHeaders,
 		},
 		Assembler: yamlAssembler{WorkerCount: c.AssemblerWorkerCount},
 	}
