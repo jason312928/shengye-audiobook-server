@@ -85,21 +85,21 @@ function createTask() {
     </div>
   </div>
 
-  <div v-else class="h-full flex flex-col gap-4 overflow-hidden px-8 py-6 xl:px-12">
+  <div v-else class="book-editor-page h-full flex flex-col gap-4 overflow-hidden px-8 py-6 xl:px-12">
     <!-- Top bar: breadcrumb + actions -->
-    <div class="flex items-center justify-between gap-3 flex-shrink-0">
-      <div class="breadcrumbs text-sm">
+    <div class="book-editor-toolbar flex items-center justify-between gap-3 flex-shrink-0">
+      <div class="breadcrumbs text-sm min-w-0">
         <ul>
           <li><a @click="router.push({ name: routeNames.bookshelf })">书架</a></li>
           <li>{{ title || '编辑' }}</li>
         </ul>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 flex-wrap justify-end">
         <span v-if="saved" class="badge badge-soft badge-success gap-1"><Icon name="check" :size="12" />已保存</span>
-        <button class="btn btn-soft btn-sm gap-1.5" :disabled="saving" @click="save">
+        <button class="btn btn-sm glass-action gap-1.5" :disabled="saving" @click="save">
           <Icon :name="saving ? 'activity' : 'disk'" :size="15" />保存
         </button>
-        <button class="btn btn-primary btn-sm gap-1.5" @click="createTask">
+        <button class="btn btn-primary btn-sm glass-action gap-1.5" @click="createTask">
           <Icon name="add" :size="15" />新建任务
         </button>
       </div>
@@ -108,7 +108,7 @@ function createTask() {
     <!-- Metadata card -->
     <div class="card bg-base-100 border border-base-300 flex-shrink-0">
       <div class="card-body p-4">
-        <div class="flex items-center gap-4">
+        <div class="flex items-center gap-4 flex-wrap">
           <div class="avatar flex-shrink-0">
             <div v-if="shelfBook.cover_path" class="rounded-box w-10 overflow-hidden">
               <img :src="`/api/bookshelf/${shelfBook.id}/cover`" :alt="shelfBook.title" class="w-full h-full object-cover" />
@@ -139,7 +139,7 @@ function createTask() {
     <div v-if="error" role="alert" class="alert alert-error flex-shrink-0 text-sm"><Icon name="alert" :size="15" />{{ error }}</div>
 
     <!-- Editor grid -->
-    <div class="grid grid-cols-1 lg:grid-cols-[260px_1fr_180px] gap-4 flex-1 min-h-0">
+    <div class="book-editor-grid grid grid-cols-1 lg:grid-cols-[260px_1fr_180px] gap-4 flex-1 min-h-0">
       <!-- Left: Chapter list -->
       <div class="card bg-base-100 border border-base-300 flex flex-col overflow-hidden">
         <div class="flex items-center justify-between px-3 py-2.5 border-b border-base-300 flex-shrink-0">
@@ -218,9 +218,6 @@ function createTask() {
             </div>
           </div>
         </div>
-        <button class="btn btn-primary btn-sm w-full gap-1.5" @click="createTask">
-          <Icon name="add" :size="14" />新建任务
-        </button>
       </div>
     </div>
   </div>
