@@ -20,18 +20,18 @@ function formatDate(value: string) { return new Intl.DateTimeFormat("zh-CN", { m
         <h1 class="text-2xl font-bold">任务</h1>
         <p class="text-sm text-base-content/60">所有进度都来自服务器数据库，刷新或关闭网页不会丢失。</p>
       </div>
-      <button class="primary-button btn btn-primary flex items-center gap-1.5" @click="goCreate">
+      <button class="primary-button btn btn-primary glass-action flex items-center gap-1.5" @click="goCreate">
         <Icon name="add" />新建任务
       </button>
     </header>
     <div v-if="error" class="inline-error alert alert-error rounded-lg">{{ error }}</div>
     <div class="task-table flex flex-col rounded-lg overflow-hidden border border-base-300">
-      <div class="task-head flex items-center gap-3 px-4 py-2.5 text-sm font-semibold bg-base-200">
-        <span class="flex-1">书籍</span>
-        <span class="w-16 text-center">状态</span>
-        <span class="w-36 text-center">进度</span>
-        <span class="w-28 text-right">更新时间</span>
-        <span class="w-6" />
+      <div class="task-head">
+        <span>书籍</span>
+        <span class="text-center">状态</span>
+        <span class="text-center">进度</span>
+        <span class="text-right">更新时间</span>
+        <span aria-hidden="true" />
       </div>
       <div v-if="loading" class="empty-state flex flex-col items-center justify-center gap-2 py-16 text-sm text-base-content/50">
         正在读取任务…
@@ -40,10 +40,10 @@ function formatDate(value: string) { return new Intl.DateTimeFormat("zh-CN", { m
         v-for="job in data"
         v-else-if="data?.length"
         :key="job.id"
-        class="task-row flex items-center gap-3 px-4 py-3 hover:bg-base-200 transition-colors border-b border-base-300 last:border-b-0 w-full text-left"
+        class="task-row"
         @click="openJob(job.id)"
       >
-        <span class="book-cell flex items-center gap-3 min-w-0 flex-1">
+        <span class="book-cell flex items-center gap-3 min-w-0">
           <span class="mini-cover flex-shrink-0 w-8 h-8 flex items-center justify-center rounded bg-base-200">
             <Icon name="book" />
           </span>
@@ -53,7 +53,7 @@ function formatDate(value: string) { return new Intl.DateTimeFormat("zh-CN", { m
           </span>
         </span>
         <Status :value="job.status" />
-        <span class="progress-cell flex items-center gap-2 w-36">
+        <span class="progress-cell flex min-w-0 items-center gap-2">
           <span class="thin-progress progress w-20"><i :style="{ width: `${job.progress * 100}%` }" /></span>
           <small class="text-xs text-base-content/50 tabular-nums whitespace-nowrap">{{ job.completed_segments }} / {{ job.total_segments }}</small>
         </span>
