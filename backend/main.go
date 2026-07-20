@@ -137,20 +137,14 @@ func main() {
 		}))
 	}
 
-	assemblerCount := cfg.AssemblerWorkerCount
-	if assemblerCount <= 0 {
-		assemblerCount = 1
-	}
-	for i := 0; i < assemblerCount; i++ {
-		assemblerWorker = assembler.Start(assembler.Options{
-			Cfg:      cfg,
-			Queue:    q,
-			DB:       db,
-			Jobs:     jobs,
-			Log:      obs.Logger.Named("assembler-worker"),
-			WorkerID: "assembler-worker-" + strconv.Itoa(i+1),
-		})
-	}
+	assemblerWorker = assembler.Start(assembler.Options{
+		Cfg:      cfg,
+		Queue:    q,
+		DB:       db,
+		Jobs:     jobs,
+		Log:      obs.Logger.Named("assembler-worker"),
+		WorkerID: "assembler-worker-1",
+	})
 
 	// The HTTP layer needs to know how many of each worker stage
 	// were started; it surfaces that on /api/health.

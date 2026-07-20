@@ -104,6 +104,7 @@ func (a *API) runtimeFields() []runtimeField {
 		field("asr_medium_beam_size", "中模型 beam", "ASR 复核", "int", a.Cfg.ASRMediumBeamSize, nil, ptrFloat(1), ptrFloat(10), "", "asr.medium_beam_size"),
 		field("asr_accept_similarity", "接受相似度", "ASR 复核", "float", a.Cfg.ASRAcceptSimilarity, nil, ptrFloat(0), ptrFloat(1), "", "asr.accept_similarity"),
 		field("asr_short_phonetic_similarity", "短句语音相似度", "ASR 复核", "float", a.Cfg.ASRShortPhoneticSimilarity, nil, ptrFloat(0), ptrFloat(1), "", "asr.short_phonetic_similarity"),
+		field("asr_worker_count", "ASR Worker 并行数", "ASR 复核", "int", a.Cfg.ASRWorkerCount, nil, ptrFloat(1), ptrFloat(8), "", "asr.worker_count"),
 	}
 }
 
@@ -235,6 +236,8 @@ func applyConfigUpdates(cfg *config.Config, updates map[string]configUpdate) {
 			cfg.ASRAcceptSimilarity = u.Raw.(float64)
 		case "asr.short_phonetic_similarity":
 			cfg.ASRShortPhoneticSimilarity = u.Raw.(float64)
+		case "asr.worker_count":
+			cfg.ASRWorkerCount = u.Raw.(int)
 		}
 	}
 }
