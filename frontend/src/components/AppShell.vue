@@ -29,6 +29,7 @@ function toggleTheme() { themeStore.toggle(); }
 </script>
 
 <template>
+  <div class="glass-ambient">
   <div class="app-shell">
     <aside class="sidebar">
       <RouterLink :to="{ name: routeNames.bookshelf }" class="brand" aria-label="Audiobook首页">
@@ -60,5 +61,6 @@ function toggleTheme() { themeStore.toggle(); }
       </div>
     </aside>
     <main class="main-surface min-w-0"><slot></slot></main>
+  </div>
   </div>
 </template>

@@ -78,16 +78,16 @@ function formatDate(value: string) {
 </script>
 
 <template>
-  <div class="page flex flex-col gap-6">
+  <div class="page bookshelf-page flex flex-col gap-6">
     <!-- Header -->
-    <div class="flex items-center justify-between flex-wrap gap-3">
+    <div class="bookshelf-hero flex items-center justify-between flex-wrap gap-3">
       <div>
-        <h1 class="text-2xl font-bold tracking-tight">书架</h1>
+        <h1 class="text-2xl font-bold tracking-tight">你的书架</h1>
         <p class="text-sm text-base-content/60 mt-1">上传电子书，编辑后创建有声书任务</p>
       </div>
-      <button class="btn btn-primary gap-2" :disabled="uploading" @click="input?.click()">
+      <button class="btn btn-primary bookshelf-upload glass-action" :disabled="uploading" @click="input?.click()">
         <Icon :name="uploading ? 'activity' : 'upload'" :size="17" />
-        {{ uploading ? '上传中…' : '上传到书架' }}
+        <span>{{ uploading ? '上传中…' : '上传到书架' }}</span>
       </button>
       <input ref="input" type="file" accept=".txt,.epub" hidden @change="selectFile" />
     </div>
@@ -103,7 +103,7 @@ function formatDate(value: string) {
     <!-- Empty state -->
     <div
       v-else-if="books.length === 0"
-      class="flex flex-col items-center justify-center gap-6 py-20 border-2 border-dashed border-base-300 rounded-box cursor-pointer hover:border-primary/40 transition-colors"
+      class="bookshelf-empty flex flex-col items-center justify-center gap-6 py-20 border-2 border-dashed border-base-300 rounded-box cursor-pointer hover:border-primary/40 transition-colors"
       @click="input?.click()"
       @dragover.prevent
       @drop.prevent="uploadBook(($event.dataTransfer?.files ?? [])[0])"
