@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from "vue";
-import { storeToRefs } from "pinia";
+import { onMounted } from "vue";
 import { api } from "../api";
 import { usePolling } from "../composables/usePolling";
-import { useRuntimeSettingsStore } from "../stores/runtimeSettings";
 import Icon from "../components/Icon.vue";
 
 const labels: Record<string, string> = {
@@ -43,28 +41,8 @@ function statusLabel(status: string): string {
 }
 
 const health = usePolling(api.health, 5000);
-const store = useRuntimeSettingsStore();
-const {
-  draft, configPath, message, saving, visibleFields, fieldsByGroup, groups,
-  dirtyKeys, fieldErrors, isDirty, canSave,
-} = storeToRefs(store);
 
-function choiceLabel(field: { key: string }, choice: string): string {
-  if (field.key !== "tts_backend") return choice;
-  return {
-    local: "本地 Qwen3‑TTS",
-    openai: "OpenAI 兼容接口",
-    dashscope: "阿里云百炼 DashScope",
-  }[choice] ?? choice;
-}
-
-function onSave(event: Event) {
-  event.preventDefault();
-  void store.save();
-}
-
-onMounted(() => { void store.refresh(); store.startPolling(60000); });
-onBeforeUnmount(() => { store.stopPolling(); });
+onMounted(() => { void health.refresh(); });
 </script>
 
 <template>
@@ -74,7 +52,7 @@ onBeforeUnmount(() => { store.stopPolling(); });
     <header class="flex items-start justify-between gap-6 flex-wrap">
       <div>
         <h1 class="text-3xl font-bold tracking-tight">设置</h1>
-        <p class="mt-2 text-sm text-base-content/60">查看系统健康、编辑运行参数并写入 .env。</p>
+        <p class="mt-2 text-sm text-base-content/60">查看本机服务与依赖组件的健康状态。</p>
       </div>
     </header>
 
@@ -130,136 +108,5 @@ onBeforeUnmount(() => { store.stopPolling(); });
       </ul>
     </section>
 
-    <!-- ════════════════════════════════════════════
-         Runtime Settings
-         ════════════════════════════════════════════ -->
-    <section>
-      <div class="flex items-baseline justify-between gap-4 mb-4">
-        <span class="font-semibold">运行参数</span>
-        <small class="text-xs text-base-content/50">保存后写入配置文件，需重启服务生效</small>
-      </div>
-      <p v-if="configPath" class="text-xs text-base-content/50 mb-4">
-        写入位置：<code class="badge badge-ghost badge-sm font-mono">{{ configPath }}</code>
-      </p>
-
-      <div v-if="!visibleFields.length" class="card bg-base-100 shadow-sm">
-        <div class="card-body py-10 items-center text-base-content/50">
-          <span class="loading loading-spinner loading-md text-primary"></span>
-          <span class="text-sm">正在加载参数…</span>
-        </div>
-      </div>
-
-      <form v-else class="flex flex-col gap-6" @submit="onSave">
-        <!-- One card per group -->
-        <div
-          v-for="group in groups"
-          :key="group"
-          class="card bg-base-100 shadow-sm border border-base-300"
-        >
-          <div class="card-body gap-6 p-6">
-            <h3 class="card-title text-sm font-semibold uppercase text-base-content/60 tracking-wide">
-              {{ group }}
-            </h3>
-            <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              <label
-                v-for="field in fieldsByGroup.get(group) ?? []"
-                :key="field.key"
-                class="form-control w-full"
-              >
-                <div class="label pb-1.5">
-                  <span class="label-text font-medium">
-                    {{ field.label }}
-                    <em v-if="dirtyKeys.has(field.key)" class="not-italic text-warning text-xs align-super">● 已修改</em>
-                  </span>
-                </div>
-
-                <!-- Select -->
-                <select
-                  v-if="field.type === 'select'"
-                  v-model="draft[field.key] as string"
-                  class="select select-bordered w-full"
-                >
-                  <option v-for="choice in field.choices ?? []" :key="choice" :value="choice">
-                    {{ choiceLabel(field, choice) }}
-                  </option>
-                </select>
-
-                <!-- Boolean toggle -->
-                <label v-else-if="field.type === 'bool'" class="flex cursor-pointer items-center gap-3">
-                  <input
-                    type="checkbox"
-                    class="toggle toggle-primary"
-                    :checked="Boolean(draft[field.key])"
-                    @change="draft[field.key] = ($event.target as HTMLInputElement).checked"
-                  />
-                  <span class="text-sm">{{ draft[field.key] ? "开启" : "关闭" }}</span>
-                </label>
-
-                <!-- Integer -->
-                <input
-                  v-else-if="field.type === 'int'"
-                  v-model.number="draft[field.key] as number"
-                  type="number"
-                  step="1"
-                  class="input input-bordered w-full"
-                  :min="field.minimum ?? undefined"
-                  :max="field.maximum ?? undefined"
-                />
-
-                <!-- Float -->
-                <input
-                  v-else-if="field.type === 'float'"
-                  v-model.number="draft[field.key] as number"
-                  type="number"
-                  step="0.1"
-                  class="input input-bordered w-full"
-                  :min="field.minimum ?? undefined"
-                  :max="field.maximum ?? undefined"
-                />
-
-                <!-- Text -->
-                <input
-                  v-else
-                  v-model="draft[field.key] as string"
-                  type="text"
-                  class="input input-bordered w-full font-mono text-sm"
-                  spellcheck="false"
-                />
-
-                <!-- Hint / validation -->
-                <div class="label pt-1">
-                  <span v-if="fieldErrors.get(field.key)" class="label-text-alt text-error">
-                    {{ fieldErrors.get(field.key) }}
-                  </span>
-                  <span v-else-if="field.hint" class="label-text-alt text-base-content/50">
-                    {{ field.hint }}
-                  </span>
-                  <span v-else-if="field.minimum != null || field.maximum != null" class="label-text-alt text-base-content/50">
-                    范围 {{ field.minimum ?? "−∞" }} – {{ field.maximum ?? "∞" }}
-                  </span>
-                </div>
-              </label>
-            </div>
-          </div>
-        </div>
-
-        <!-- Save message -->
-        <div v-if="message" :class="['alert', message.tone === 'ok' ? 'alert-success' : 'alert-error']">
-          <Icon :name="message.tone === 'ok' ? 'check' : 'alert'" :size="16" />
-          <span>{{ message.text }}</span>
-        </div>
-
-        <!-- Actions -->
-        <div class="flex justify-end gap-3">
-          <button type="button" class="btn btn-outline" :disabled="!isDirty || saving" @click="store.reset">
-            放弃修改
-          </button>
-          <button type="submit" class="btn btn-primary" :disabled="!canSave">
-            <Icon name="check" :size="16" />
-            {{ saving ? "保存中…" : `保存 ${dirtyKeys.size} 项修改` }}
-          </button>
-        </div>
-      </form>
-    </section>
   </div>
 </template>

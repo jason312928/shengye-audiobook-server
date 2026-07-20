@@ -25,12 +25,12 @@ async function runAction(name: string) { busy.value = true; try { await api.acti
 
 <template>
   <div v-if="error" class="page flex flex-col gap-3">
-    <button class="text-button flex items-center gap-1 text-sm" @click="back">← 返回任务</button>
+    <button class="text-button back-button flex items-center gap-1 text-sm" @click="back">← 返回任务</button>
     <div class="inline-error alert alert-error rounded-lg">{{ error }}</div>
   </div>
   <div v-else-if="!job" class="page loading-page flex items-center justify-center text-base-content/50">正在读取任务…</div>
   <div v-else class="page detail-page flex flex-col gap-5">
-    <button class="back-button flex items-center gap-1 text-sm text-base-content/60 hover:text-base-content transition-colors" @click="back">← 所有任务</button>
+    <button class="back-button flex items-center gap-1 text-sm" @click="back">← 所有任务</button>
     <header class="detail-header flex items-start gap-4 flex-wrap">
       <div class="large-cover flex-shrink-0 w-16 h-16 flex items-center justify-center rounded-xl bg-base-200">
         <Icon name="book" :size="34" />
@@ -43,7 +43,7 @@ async function runAction(name: string) { busy.value = true; try { await api.acti
       <div class="detail-actions flex items-center gap-2 flex-shrink-0">
         <button
           v-if="action"
-          class="secondary-button btn flex items-center gap-1.5"
+          class="secondary-button btn glass-action flex items-center gap-1.5"
           :disabled="busy"
           @click="runAction(action)"
         >
@@ -52,11 +52,11 @@ async function runAction(name: string) { busy.value = true; try { await api.acti
         </button>
         <button
           v-if="['running', 'queued', 'paused', 'pausing'].includes(job.status)"
-          class="danger-button btn btn-error btn-outline flex items-center gap-1.5"
+          class="btn glass-action glass-danger flex items-center gap-1.5"
           :disabled="busy"
           @click="runAction('cancel')"
         >
-          <Icon name="stop" />取消
+          <Icon name="stop" />结束任务
         </button>
       </div>
     </header>

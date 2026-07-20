@@ -90,7 +90,7 @@ async function save() {
         <h1 class="text-3xl font-bold tracking-tight">声音管理</h1>
         <p class="mt-2 text-sm text-base-content/60">官方预设和克隆声音都只在这台服务器上使用。</p>
       </div>
-      <button class="btn btn-primary" @click="openModal">
+      <button class="btn btn-primary glass-action" @click="openModal">
         <Icon name="add" />添加声音
       </button>
     </div>
@@ -228,7 +228,7 @@ async function save() {
         </label>
 
         <div v-if="message" class="alert alert-error">{{ message }}</div>
-        <button class="btn btn-primary" @click="save">保存声音</button>
+        <button class="btn btn-primary glass-action" @click="save">保存声音</button>
       </div>
 
       <form method="dialog" class="modal-backdrop">
