@@ -6,6 +6,7 @@ import JobDetail from "@/views/JobDetail.vue";
 import Settings from "@/views/Settings.vue";
 import TaskList from "@/views/TaskList.vue";
 import Voices from "@/views/Voices.vue";
+import Models from "@/views/Models.vue";
 
 export const routeNames = {
   bookshelf: "bookshelf",
@@ -14,6 +15,7 @@ export const routeNames = {
   tasks: "tasks",
   job: "job",
   voices: "voices",
+  models: "models",
   settings: "settings",
 } as const;
 
@@ -27,6 +29,7 @@ const routes: RouteRecordRaw[] = [
   { path: "/tasks", name: routeNames.tasks, component: TaskList, meta: { nav: "tasks" } },
   { path: "/tasks/:id", name: routeNames.job, component: JobDetail, props: true, meta: { nav: "tasks" } },
   { path: "/voices", name: routeNames.voices, component: Voices, meta: { nav: "voices" } },
+  { path: "/models", name: routeNames.models, component: Models, meta: { nav: "models" } },
   { path: "/settings", name: routeNames.settings, component: Settings, meta: { nav: "settings" } },
   { path: "/:pathMatch(.*)*", redirect: { name: routeNames.bookshelf } },
 ];

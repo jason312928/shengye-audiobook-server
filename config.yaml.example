@@ -44,30 +44,47 @@ task:
   true_peak_db: -2.0
 
 tts:
-  # 后端选择：local | openai | dashscope
+  # 后端选择：
+  #   online —— Go 控制器直接调用 DashScope / OpenAI 兼容 HTTP API
+  #   local  —— Go 控制器调用本机 Python Qwen3-TTS 模型服务（仅推理）
+  #   auto   —— 优先 online，失败时回落 local
   backend: local
 
-  # 本地模型（local 时使用）
-  model_preset: Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
-  model_clone:  Qwen/Qwen3-TTS-12Hz-1.7B-Base
-  model_design: Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
-
-  # 本地推理参数
-  device: cuda:0
-  dtype: float16                   # float16 | bfloat16 | float32
-  attention: sdpa                  # sdpa | eager | flash_attention_2
-
-  # 远程 TTS（openai/dashscope 时使用）。API key 建议通过环境变量注入：
+  # 远程 TTS（backend == online | auto 时启用）。API key 建议通过环境变量注入：
   #   export AUDIOBOOK_TTS_API_KEY=...
   # 写在本文件里的值也会被加载，但不应提交到仓库。
+  online_backend: dashscope        # dashscope | openai
   api_url: ""
   api_key: ""
   api_model: ""
   api_timeout_seconds: 120
 
+  # 本地 TTS（backend == local | auto 时启用）。Go TTS Worker 通过此 URL
+  # 调用 Python 模型服务；服务由 ops/supervisor/audiobook.conf.in 拉起。
+  local_url: http://127.0.0.1:8791
+  local_timeout_seconds: 1800      # Qwen3-TTS 冷启动较慢，默认 30 分钟
+
+  # 本地 Qwen3-TTS 模型标识（由 Python 服务加载）
+  model_preset: Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
+  model_clone:  Qwen/Qwen3-TTS-12Hz-1.7B-Base
+  model_design: Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
+
+  # 本地推理参数（透传给 Python 模型服务）
+  device: cuda:0
+  dtype: float16                   # float16 | bfloat16 | float32
+  attention: sdpa                  # sdpa | eager | flash_attention_2
+
+  # Go TTS Worker 协程数；Python 服务允许多路并发，建议 2。
+  # 增大前请确认 GPU 显存足以容纳多个 KV Cache。
+  worker_count: 2
+
 asr:
   # ASR 复核总开关
   enabled: true
+
+  # 本地 faster-whisper 模型服务（Go ASR Worker 调用）
+  local_url: http://127.0.0.1:8792
+  local_timeout_seconds: 300
 
   # 模型与推理参数
   model: small
@@ -81,3 +98,10 @@ asr:
   # 相似度阈值
   accept_similarity: 0.78
   short_phonetic_similarity: 0.88
+
+  # Go ASR Worker 协程数
+  worker_count: 1
+
+assembler:
+  # Go Assembler Worker 协程数；多协程会并行处理不同任务的组装
+  worker_count: 1

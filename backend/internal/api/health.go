@@ -1,23 +1,20 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
 
-	"audiobook/backend/internal/queue"
-
 	"github.com/gin-gonic/gin"
 )
 
 // health aggregates the status of every subsystem the API depends on:
-// database, ffmpeg, drivers (via the new task-queue heartbeat table),
-// GPU, and disk. The "worker" component now reads from
-// queue.ListActiveDrivers instead of the legacy worker-heartbeat.json
-// file.
+// database, ffmpeg, the in-process workers, GPU, and disk. The
+// "worker" component used to query the drivers table for heartbeats;
+// now the workers are goroutines inside the same binary, so health
+// just confirms they were started.
 func (a *API) health(c *gin.Context) {
 	components := gin.H{"web": gin.H{"status": "ok", "detail": "Gin 正常"}}
 	coreUnavailable := false
@@ -33,17 +30,11 @@ func (a *API) health(c *gin.Context) {
 	} else {
 		components["ffmpeg"] = gin.H{"status": "ok", "detail": strings.Split(string(out), "\n")[0]}
 	}
-	drivers, e := a.Queue.ListActiveDrivers()
-	if e != nil {
-		components["drivers"] = gin.H{"status": "unavailable", "detail": e.Error()}
-		coreUnavailable = true
-	} else {
-		components["drivers"] = gin.H{
-			"status":  statusForDrivers(drivers),
-			"detail":  fmt.Sprintf("活跃 driver %d 个", len(drivers)),
-			"entries": renderDrivers(drivers),
-		}
-	}
+	// Workers are in-process. The boot probe stored a "ready" event
+	// when each worker started; if any is missing we mark the
+	// component as unavailable so the UI can warn before a job is
+	// submitted.
+	components["workers"] = a.workerHealth()
 	if out, e := exec.Command("nvidia-smi", "--query-gpu=name,memory.total,memory.used,utilization.gpu", "--format=csv,noheader,nounits").Output(); e != nil {
 		components["compute_device"] = gin.H{"status": "unavailable", "detail": e.Error()}
 	} else {
@@ -57,35 +48,84 @@ func (a *API) health(c *gin.Context) {
 	overall := "ok"
 	if coreUnavailable {
 		overall = "unavailable"
-	} else if len(drivers) == 0 {
+	}
+	if w, _ := components["workers"].(gin.H); w != nil && w["status"] == "unavailable" {
 		overall = "degraded"
 	}
 	c.JSON(200, gin.H{"status": overall, "components": components})
 }
 
-func statusForDrivers(d []queue.Driver) string {
-	if len(d) == 0 {
-		return "unavailable"
+// workerHealth reports the in-process worker status. The function is
+// called from health; the actual readiness state is set by main.go via
+// SetWorkersReady.
+func (a *API) workerHealth() gin.H {
+	a.workersMu.Lock()
+	defer a.workersMu.Unlock()
+	ready := a.ttsReady && a.asrReady && a.assemblerReady
+	stages := gin.H{
+		"tts":       workerStageStatus(a.ttsReady, a.ttsDetail),
+		"asr":       workerStageStatus(a.asrReady, a.asrDetail),
+		"assembler": workerStageStatus(a.assemblerReady, a.assemblerDetail),
 	}
-	return "ok"
-}
-
-func renderDrivers(d []queue.Driver) []gin.H {
-	out := make([]gin.H, 0, len(d))
-	for _, item := range d {
-		var kinds []string
-		if item.Kinds != "" {
-			_ = json.Unmarshal([]byte(item.Kinds), &kinds)
-		}
-		out = append(out, gin.H{
-			"id":        item.ID,
-			"kinds":     kinds,
-			"version":   nullableValue(item.Version),
-			"device":    nullableValue(item.Device),
-			"last_seen": formatAge(item.LastSeenAt),
-		})
+	out := gin.H{
+		"stages": stages,
+		"detail": fmt.Sprintf("tts=%d asr=%d assembler=%d", a.ttsCount, a.asrCount, a.assemblerCount),
+	}
+	if ready {
+		out["status"] = "ok"
+	} else {
+		out["status"] = "unavailable"
 	}
 	return out
+}
+
+// workerHealth is wrapped by the previous function so it can be
+// called with `a` as receiver. Extracted for testability.
+func workerStageStatus(ready bool, detail string) gin.H {
+	if ready {
+		return gin.H{"status": "ok", "detail": detail}
+	}
+	return gin.H{"status": "starting", "detail": detail}
+}
+
+// SetWorkersReady records which worker stages have been started and
+// how many goroutines each one spawned. Called from main.go right
+// after Start() returns for every stage.
+func (a *API) SetWorkersReady(tts, asr, assembler int) {
+	a.workersMu.Lock()
+	defer a.workersMu.Unlock()
+	if tts > 0 {
+		a.ttsReady = true
+		a.ttsCount = tts
+		a.ttsDetail = fmt.Sprintf("已启动 %d 个 TTS worker", tts)
+	}
+	if asr > 0 {
+		a.asrReady = true
+		a.asrCount = asr
+		a.asrDetail = fmt.Sprintf("已启动 %d 个 ASR worker", asr)
+	}
+	if assembler > 0 {
+		a.assemblerReady = true
+		a.assemblerCount = assembler
+		a.assemblerDetail = fmt.Sprintf("已启动 %d 个 Assembler worker", assembler)
+	}
+}
+
+// SetWorkerDetail overrides a stage's detail message. Used by
+// integration code that wants to surface the dispatch mode (e.g.
+// "online / dashscope" vs "local / qwen3-tts") without exposing the
+// field-count API to main.go.
+func (a *API) SetWorkerDetail(stage, detail string) {
+	a.workersMu.Lock()
+	defer a.workersMu.Unlock()
+	switch stage {
+	case "tts":
+		a.ttsDetail = detail
+	case "asr":
+		a.asrDetail = detail
+	case "assembler":
+		a.assemblerDetail = detail
+	}
 }
 
 // nullableValue is the *string -> "" helper used by every JSON

@@ -42,20 +42,22 @@ echo "[2/3] 构建 Go API"
   CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$project_dir/bin/audiobook-api" .
 )
 
-echo "[3/3] 创建 Python 3.12 环境"
+echo "[3/3] 创建 Python 3.12 环境并安装模型服务"
 if [[ ! -x "$project_dir/.venv/bin/python" ]]; then
   "$uv_bin" python install 3.12
   "$uv_bin" venv --python 3.12 "$project_dir/.venv"
 fi
 python_bin="$project_dir/.venv/bin/python"
 "$uv_bin" pip install --python "$python_bin" pip==25.1.1 wheel==0.45.1
-"$uv_bin" pip install --python "$python_bin" filelock fsspec jinja2 networkx setuptools sympy typing-extensions
-"$uv_bin" pip install --python "$python_bin" torch==2.8.0 torchaudio==2.8.0 \
-  --index-url "${PYTORCH_INDEX_URL:-https://mirrors.nju.edu.cn/pytorch/whl/cu128}"
-extras=tts
+# 共享依赖（Qwen3-TTS + faster-whisper 都需要的 torch/ffmpeg 桥接）
+"$uv_bin" pip install --python "$python_bin" \
+  filelock fsspec jinja2 networkx setuptools sympy typing-extensions
+extras="tts"
 if [[ $install_whisper == 1 ]]; then
-  extras=tts,quality
+  extras="tts,asr"
 fi
-"$uv_bin" pip install --python "$python_bin" -e "$project_dir[$extras]"
+"$uv_bin" pip install --python "$python_bin" \
+  -e "$project_dir/inference[$extras]" \
+  --index-url "${PYTORCH_INDEX_URL:-https://mirrors.nju.edu.cn/pytorch/whl/cu128}"
 
 echo "原生构建完成。"

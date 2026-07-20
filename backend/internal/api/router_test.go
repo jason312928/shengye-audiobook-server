@@ -43,7 +43,8 @@ func testAPI(t *testing.T) (http.Handler, config.Config) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	return New(cfg, db, obs), cfg
+	engine, _ := New(cfg, db, obs)
+	return engine, cfg
 }
 func multipartRequest(t *testing.T, path, name string, raw []byte, fields map[string]string) *http.Request {
 	t.Helper()

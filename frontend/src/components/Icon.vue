@@ -1,5 +1,5 @@
 <script setup lang="ts">
-export type IconName = "add" | "tasks" | "voice" | "settings" | "upload" | "book" | "pause" | "play" | "stop" | "download" | "trash" | "activity" | "chevron" | "wave" | "check" | "alert" | "sun" | "moon" | "chip" | "disk" | "database";
+export type IconName = "add" | "tasks" | "voice" | "settings" | "upload" | "book" | "pause" | "play" | "stop" | "download" | "trash" | "activity" | "chevron" | "wave" | "check" | "alert" | "sun" | "moon" | "chip" | "disk" | "database" | "model" | "server";
 withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 19 });
 </script>
 
@@ -25,6 +25,8 @@ withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 19 });
     <template v-else-if="name === 'chip'"><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" rx="1" /><path d="M9 2v2M15 2v2M9 20v2M15 20v2M20 9h2M20 15h2M2 9h2M2 15h2" /></template>
     <template v-else-if="name === 'disk'"><ellipse cx="12" cy="6" rx="8" ry="2" /><path d="M4 6v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6" /><path d="M4 12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2" /></template>
     <template v-else-if="name === 'database'"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5v14a9 3 0 0 0 18 0V5" /><path d="M3 12a9 3 0 0 0 18 0" /></template>
+    <template v-else-if="name === 'model'"><path d="M9.5 2A2.5 2.5 0 0 0 7 4.5v15a2.5 2.5 0 0 0 5 0v-15A2.5 2.5 0 0 0 9.5 2Z" /><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 5 0v-15A2.5 2.5 0 0 0 14.5 2Z" /><rect x="2" y="7" width="3" height="10" rx="1" /><rect x="19" y="7" width="3" height="10" rx="1" /></template>
+    <template v-else-if="name === 'server'"><rect x="2" y="2" width="20" height="8" rx="2" /><rect x="2" y="14" width="20" height="8" rx="2" /><circle cx="6" cy="6" r="1" fill="currentColor" /><circle cx="10" cy="6" r="1" fill="currentColor" /><circle cx="6" cy="18" r="1" fill="currentColor" /><circle cx="10" cy="18" r="1" fill="currentColor" /></template>
     <template v-else><path d="M12 3 2.8 20h18.4ZM12 9v4M12 17h.01" /></template>
   </svg>
 </template>

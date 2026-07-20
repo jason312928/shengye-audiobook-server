@@ -14,10 +14,11 @@ import (
 // flat Config type so that the runtime view stays ergonomic for
 // callers while the persisted form stays human-friendly.
 type yamlSections struct {
-	Server yamlServer `yaml:"server"`
-	Task   yamlTask   `yaml:"task"`
-	TTS    yamlTTS    `yaml:"tts"`
-	ASR    yamlASR    `yaml:"asr"`
+	Server    yamlServer    `yaml:"server"`
+	Task      yamlTask      `yaml:"task"`
+	TTS       yamlTTS       `yaml:"tts"`
+	ASR       yamlASR       `yaml:"asr"`
+	Assembler yamlAssembler `yaml:"assembler"`
 }
 
 type yamlServer struct {
@@ -43,17 +44,21 @@ type yamlTask struct {
 }
 
 type yamlTTS struct {
-	Backend            string  `yaml:"backend"`
-	ModelPreset        string  `yaml:"model_preset"`
-	ModelClone         string  `yaml:"model_clone"`
-	ModelDesign        string  `yaml:"model_design"`
-	Device             string  `yaml:"device"`
-	DType              string  `yaml:"dtype"`
-	Attention          string  `yaml:"attention"`
-	APIURL             string  `yaml:"api_url"`
-	APIKey             string  `yaml:"api_key"`
-	APIModel           string  `yaml:"api_model"`
-	APITimeoutSeconds  float64 `yaml:"api_timeout_seconds"`
+	Backend             string  `yaml:"backend"`
+	ModelPreset         string  `yaml:"model_preset"`
+	ModelClone          string  `yaml:"model_clone"`
+	ModelDesign         string  `yaml:"model_design"`
+	Device              string  `yaml:"device"`
+	DType               string  `yaml:"dtype"`
+	Attention           string  `yaml:"attention"`
+	APIURL              string  `yaml:"api_url"`
+	APIKey              string  `yaml:"api_key"`
+	APIModel            string  `yaml:"api_model"`
+	APITimeoutSeconds   float64 `yaml:"api_timeout_seconds"`
+	OnlineBackend       string  `yaml:"online_backend"`
+	LocalURL            string  `yaml:"local_url"`
+	LocalTimeoutSeconds float64 `yaml:"local_timeout_seconds"`
+	WorkerCount         int     `yaml:"worker_count"`
 }
 
 type yamlASR struct {
@@ -67,6 +72,13 @@ type yamlASR struct {
 	MediumBeamSize          int     `yaml:"medium_beam_size"`
 	AcceptSimilarity        float64 `yaml:"accept_similarity"`
 	ShortPhoneticSimilarity float64 `yaml:"short_phonetic_similarity"`
+	LocalURL                string  `yaml:"local_url"`
+	LocalTimeoutSeconds     float64 `yaml:"local_timeout_seconds"`
+	WorkerCount             int     `yaml:"worker_count"`
+}
+
+type yamlAssembler struct {
+	WorkerCount int `yaml:"worker_count"`
 }
 
 // toYAML projects the flat Config struct onto the nested YAML
@@ -96,16 +108,20 @@ func (c Config) toYAML() yamlSections {
 			TruePeakDB:        c.TruePeakDB,
 		},
 		TTS: yamlTTS{
-			Backend:           c.TTSBackend,
-			ModelPreset:       c.TTSModelPreset,
-			ModelClone:        c.TTSModelClone,
-			ModelDesign:       c.TTSModelDesign,
-			Device:            c.TTSDevice,
-			DType:             c.TTSDType,
-			Attention:         c.TTSAttention,
-			APIURL:            c.TTSAPIURL,
-			APIModel:          c.TTSAPIModel,
-			APITimeoutSeconds: c.TTSAPITimeoutSeconds,
+			Backend:             c.TTSBackend,
+			ModelPreset:         c.TTSModelPreset,
+			ModelClone:          c.TTSModelClone,
+			ModelDesign:         c.TTSModelDesign,
+			Device:              c.TTSDevice,
+			DType:               c.TTSDType,
+			Attention:           c.TTSAttention,
+			APIURL:              c.TTSAPIURL,
+			APIModel:            c.TTSAPIModel,
+			APITimeoutSeconds:   c.TTSAPITimeoutSeconds,
+			OnlineBackend:       c.TTSOnlineBackend,
+			LocalURL:            c.TTSLocalURL,
+			LocalTimeoutSeconds: c.TTSLocalTimeoutSeconds,
+			WorkerCount:         c.TTSWorkerCount,
 		},
 		ASR: yamlASR{
 			Enabled:                 c.ASREnabled,
@@ -118,7 +134,11 @@ func (c Config) toYAML() yamlSections {
 			MediumBeamSize:          c.ASRMediumBeamSize,
 			AcceptSimilarity:        c.ASRAcceptSimilarity,
 			ShortPhoneticSimilarity: c.ASRShortPhoneticSimilarity,
+			LocalURL:                c.ASRLocalURL,
+			LocalTimeoutSeconds:     c.ASRLocalTimeoutSeconds,
+			WorkerCount:             c.ASRWorkerCount,
 		},
+		Assembler: yamlAssembler{WorkerCount: c.AssemblerWorkerCount},
 	}
 }
 

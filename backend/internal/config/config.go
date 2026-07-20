@@ -36,27 +36,48 @@ const EnvSep = "."
 // this layer — the runtime settings API performs range / choice
 // validation when the user submits changes.
 type Config struct {
-	Host                       string
-	Port                       int
-	DataDir                    string
-	DatabasePath               string
-	StaticDir                  string
-	ModelCache                 string
-	MaxUploadMB                int64
-	MaxEPUBFiles               int
-	MaxEPUBUnpackedMB          int64
-	DefaultQuality             string
-	MaxRetries                 int
-	TTSBackend                 string
-	TTSModelPreset             string
-	TTSModelClone              string
-	TTSModelDesign             string
-	TTSDevice                  string
-	TTSDType                   string
-	TTSAttention               string
-	TTSAPIURL                  string
-	TTSAPIModel                string
-	TTSAPITimeoutSeconds       float64
+	Host                 string
+	Port                 int
+	DataDir              string
+	DatabasePath         string
+	StaticDir            string
+	ModelCache           string
+	MaxUploadMB          int64
+	MaxEPUBFiles         int
+	MaxEPUBUnpackedMB    int64
+	DefaultQuality       string
+	MaxRetries           int
+	TTSBackend           string
+	TTSModelPreset       string
+	TTSModelClone        string
+	TTSModelDesign       string
+	TTSDevice            string
+	TTSDType             string
+	TTSAttention         string
+	TTSAPIURL            string
+	TTSAPIModel          string
+	TTSAPITimeoutSeconds float64
+	// TTSOnlineBackend selects the remote provider when TTSBackend=="online":
+	// "dashscope" (Qwen TTS) or "openai" (OpenAI-compatible /v1/audio/speech).
+	TTSOnlineBackend string
+	// TTSLocalURL is the base URL of the local Python Qwen3-TTS model
+	// server. The Go TTS worker calls http(s)://<TTSLocalURL>/synthesize.
+	TTSLocalURL string
+	// TTSLocalTimeoutSeconds is the per-request timeout for the local
+	// server. Defaults to 30 minutes (Qwen3-TTS cold-start is slow).
+	TTSLocalTimeoutSeconds float64
+	// ASRLocalURL is the base URL of the local Python faster-whisper
+	// server. The Go ASR worker calls <ASRLocalURL>/transcribe.
+	ASRLocalURL string
+	// ASRLocalTimeoutSeconds is the per-request timeout for the local
+	// server. Defaults to 5 minutes.
+	ASRLocalTimeoutSeconds float64
+	// TTSWorkerCount / ASRWorkerCount / AssemblerWorkerCount control
+	// how many concurrent worker goroutines the controller spawns for
+	// each pipeline stage. Defaults: 1 / 1 / 1.
+	TTSWorkerCount             int
+	ASRWorkerCount             int
+	AssemblerWorkerCount       int
 	AACBitrate                 string
 	LoudnessLUFS               float64
 	TruePeakDB                 float64
@@ -209,6 +230,10 @@ func applyDefaults(v *viper.Viper) {
 	v.SetDefault("tts.api_key", "")
 	v.SetDefault("tts.api_model", "")
 	v.SetDefault("tts.api_timeout_seconds", 120.0)
+	v.SetDefault("tts.online_backend", "dashscope")
+	v.SetDefault("tts.local_url", "http://127.0.0.1:8791")
+	v.SetDefault("tts.local_timeout_seconds", 1800.0)
+	v.SetDefault("tts.worker_count", 2)
 
 	v.SetDefault("asr.enabled", true)
 	v.SetDefault("asr.model", "small")
@@ -220,6 +245,11 @@ func applyDefaults(v *viper.Viper) {
 	v.SetDefault("asr.medium_beam_size", 3)
 	v.SetDefault("asr.accept_similarity", 0.78)
 	v.SetDefault("asr.short_phonetic_similarity", 0.88)
+	v.SetDefault("asr.local_url", "http://127.0.0.1:8792")
+	v.SetDefault("asr.local_timeout_seconds", 300.0)
+	v.SetDefault("asr.worker_count", 1)
+
+	v.SetDefault("assembler.worker_count", 1)
 }
 
 // configFromViper projects the nested Viper view onto the flat
@@ -252,6 +282,10 @@ func configFromViper(v *viper.Viper) Config {
 		TTSAPIURL:                  v.GetString("tts.api_url"),
 		TTSAPIModel:                v.GetString("tts.api_model"),
 		TTSAPITimeoutSeconds:       v.GetFloat64("tts.api_timeout_seconds"),
+		TTSOnlineBackend:           v.GetString("tts.online_backend"),
+		TTSLocalURL:                v.GetString("tts.local_url"),
+		TTSLocalTimeoutSeconds:     v.GetFloat64("tts.local_timeout_seconds"),
+		TTSWorkerCount:             v.GetInt("tts.worker_count"),
 		ASREnabled:                 v.GetBool("asr.enabled"),
 		ASRModel:                   v.GetString("asr.model"),
 		ASRModelMedium:             v.GetString("asr.model_medium"),
@@ -262,6 +296,10 @@ func configFromViper(v *viper.Viper) Config {
 		ASRMediumBeamSize:          v.GetInt("asr.medium_beam_size"),
 		ASRAcceptSimilarity:        v.GetFloat64("asr.accept_similarity"),
 		ASRShortPhoneticSimilarity: v.GetFloat64("asr.short_phonetic_similarity"),
+		ASRLocalURL:                v.GetString("asr.local_url"),
+		ASRLocalTimeoutSeconds:     v.GetFloat64("asr.local_timeout_seconds"),
+		ASRWorkerCount:             v.GetInt("asr.worker_count"),
+		AssemblerWorkerCount:       v.GetInt("assembler.worker_count"),
 	}
 }
 

@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "audiobook-inference"
+version = "0.1.0"
+description = "Local ML inference servers for the Audiobook Go controller (Qwen3-TTS + faster-whisper)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "numpy==1.26.4",
+  "soundfile==0.13.1",
+  "fastapi==0.115.6",
+  "uvicorn[standard]==0.34.0",
+  "pydantic==2.10.4",
+]
+
+[project.optional-dependencies]
+tts = [
+  "qwen-tts==0.1.1",
+  "torch==2.5.1",
+  "nvidia-ml-py==13.580.82",
+]
+asr = [
+  "faster-whisper==1.2.1",
+  "ctranslate2==4.7.1",
+]
+
+[project.scripts]
+audiobook-tts-server = "audiobook_inference.__main__:main_tts"
+audiobook-asr-server = "audiobook_inference.__main__:main_asr"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/audiobook_inference"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["audiobook_inference"]
+ignore_missing_imports = true

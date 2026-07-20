@@ -156,17 +156,17 @@ onBeforeUnmount(() => { store.stopPolling(); });
           :key="group"
           class="card bg-base-100 shadow-sm border border-base-300"
         >
-          <div class="card-body gap-5">
+          <div class="card-body gap-6 p-6">
             <h3 class="card-title text-sm font-semibold uppercase text-base-content/60 tracking-wide">
               {{ group }}
             </h3>
-            <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               <label
                 v-for="field in fieldsByGroup.get(group) ?? []"
                 :key="field.key"
                 class="form-control w-full"
               >
-                <div class="label pb-1">
+                <div class="label pb-1.5">
                   <span class="label-text font-medium">
                     {{ field.label }}
                     <em v-if="dirtyKeys.has(field.key)" class="not-italic text-warning text-xs align-super">● 已修改</em>

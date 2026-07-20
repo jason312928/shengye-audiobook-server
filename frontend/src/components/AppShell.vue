@@ -6,7 +6,7 @@ import { routeNames, type RouteName } from "../router";
 import { useThemeStore } from "../stores/theme";
 import Icon, { type IconName } from "./Icon.vue";
 
-type NavId = "bookshelf" | "tasks" | "voices" | "settings";
+type NavId = "bookshelf" | "tasks" | "voices" | "models" | "settings";
 
 interface NavItem { id: NavId; label: string; icon: IconName; route: RouteName }
 
@@ -14,6 +14,7 @@ const items: NavItem[] = [
   { id: "bookshelf", label: "书架", icon: "book", route: routeNames.bookshelf },
   { id: "tasks", label: "任务", icon: "tasks", route: routeNames.tasks },
   { id: "voices", label: "声音", icon: "voice", route: routeNames.voices },
+  { id: "models", label: "模型", icon: "model", route: routeNames.models },
   { id: "settings", label: "设置", icon: "settings", route: routeNames.settings },
 ];
 

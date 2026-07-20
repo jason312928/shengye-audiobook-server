@@ -2,18 +2,21 @@
 ;  Audiobook — supervisor 模板
 ;  本文件由 ops/install-supervisor.sh 通过 sed 替换 __PROJECT_DIR__、
 ;  __APP_USER__、__APP_HOME__ 后写入 /etc/supervisor/conf.d/audiobook.conf。
-;  共 5 个 program：Controller + 4 Driver（TTS / ASR Small / ASR Medium / Assembler）。
+;
+;  新架构只有一个 Go 进程 audiobook-api，其内部协程负责 TTS / ASR / Assembler；
+;  Python 仅保留两个独立的模型推理服务 audiobook-tts-server / audiobook-asr-server。
+;  全部环境变量直接在本文件声明，supervisor 启动时随 program 注入。
 ; =============================================================================
 
 [group:audiobook]
-programs=audiobook-api,audiobook-driver-tts,audiobook-driver-asr-small,audiobook-driver-asr-medium,audiobook-driver-assembler
+programs=audiobook-api,audiobook-tts-server,audiobook-asr-server
 priority=50
 
 ; -----------------------------------------------------------------------------
-;  Controller — Go HTTP API + 状态机 + 任务队列
+;  Go Controller — HTTP API + 状态机 + 任务队列 + 三个 Worker 协程
 ; -----------------------------------------------------------------------------
 [program:audiobook-api]
-command=__PROJECT_DIR__/ops/run-process.sh api
+command=__PROJECT_DIR__/bin/audiobook-api
 directory=__PROJECT_DIR__
 user=__APP_USER__
 umask=0027
@@ -30,13 +33,39 @@ stdout_logfile=/data/audiobook/logs/api.log
 stdout_logfile_maxbytes=20MB
 stdout_logfile_backups=5
 redirect_stderr=true
-environment=HOME="__APP_HOME__",USER="__APP_USER__"
+environment=HOME="__APP_HOME__",USER="__APP_USER__",AUDIOBOOK_STATIC_DIR="__PROJECT_DIR__/frontend/dist",AUDIOBOOK_DATA_DIR="/data/audiobook",AUDIOBOOK_MODEL_CACHE="/data/models",HF_HOME="/data/models/huggingface",MODELSCOPE_CACHE="/data/models/modelscope",PYTHONUNBUFFERED="1"
 
 ; -----------------------------------------------------------------------------
-;  TTS Driver — 领取 generate 任务，运行 Qwen3-TTS
+;  TTS 模型推理服务（Qwen3-TTS，FastAPI）。
+;  端口：8791；通过 tts.local_url 与 Controller 对接。
+;  不实现任务队列：领取、上报、状态机全部由 Go 协程负责。
 ; -----------------------------------------------------------------------------
-[program:audiobook-driver-tts]
-command=__PROJECT_DIR__/ops/run-process.sh driver tts
+[program:audiobook-tts-server]
+command=__PROJECT_DIR__/.venv/bin/python -m audiobook_inference tts
+directory=__PROJECT_DIR__
+user=__APP_USER__
+umask=0027
+autostart=true
+autorestart=unexpected
+startsecs=15
+startretries=10
+exitcodes=0
+stopsignal=TERM
+stopasgroup=true
+killasgroup=true
+stopwaitsecs=60
+stdout_logfile=/data/audiobook/logs/tts-server.log
+stdout_logfile_maxbytes=50MB
+stdout_logfile_backups=5
+redirect_stderr=true
+environment=HOME="__APP_HOME__",USER="__APP_USER__",PYTHONPATH="__PROJECT_DIR__/inference/src",AUDIOBOOK_DATA_DIR="/data/audiobook",AUDIOBOOK_MODEL_CACHE="/data/models",HF_HOME="/data/models/huggingface",MODELSCOPE_CACHE="/data/models/modelscope",PYTHONUNBUFFERED="1",PYTHONDONTWRITEBYTECODE="1"
+
+; -----------------------------------------------------------------------------
+;  ASR 模型推理服务（faster-whisper，FastAPI）。
+;  端口：8792；通过 asr.local_url 与 Controller 对接。
+; -----------------------------------------------------------------------------
+[program:audiobook-asr-server]
+command=__PROJECT_DIR__/.venv/bin/python -m audiobook_inference asr
 directory=__PROJECT_DIR__
 user=__APP_USER__
 umask=0027
@@ -48,79 +77,9 @@ exitcodes=0
 stopsignal=TERM
 stopasgroup=true
 killasgroup=true
-stopwaitsecs=300
-stdout_logfile=/data/audiobook/logs/driver-tts.log
-stdout_logfile_maxbytes=50MB
-stdout_logfile_backups=5
-redirect_stderr=true
-environment=HOME="__APP_HOME__",USER="__APP_USER__"
-
-; -----------------------------------------------------------------------------
-;  ASR Small Driver — 领取 validate_small 任务，Whisper Small (INT8)
-; -----------------------------------------------------------------------------
-[program:audiobook-driver-asr-small]
-command=__PROJECT_DIR__/ops/run-process.sh driver asr_small
-directory=__PROJECT_DIR__
-user=__APP_USER__
-umask=0027
-autostart=true
-autorestart=unexpected
-startsecs=5
-startretries=10
-exitcodes=0
-stopsignal=TERM
-stopasgroup=true
-killasgroup=true
 stopwaitsecs=60
-stdout_logfile=/data/audiobook/logs/driver-asr-small.log
+stdout_logfile=/data/audiobook/logs/asr-server.log
 stdout_logfile_maxbytes=50MB
 stdout_logfile_backups=5
 redirect_stderr=true
-environment=HOME="__APP_HOME__",USER="__APP_USER__"
-
-; -----------------------------------------------------------------------------
-;  ASR Medium Driver — 领取 validate_medium 任务，按需加载 Whisper Medium。
-;  autostart=false；启用：supervisorctl start audiobook-driver-asr-medium
-; -----------------------------------------------------------------------------
-[program:audiobook-driver-asr-medium]
-command=__PROJECT_DIR__/ops/run-process.sh driver asr_medium
-directory=__PROJECT_DIR__
-user=__APP_USER__
-umask=0027
-autostart=false
-autorestart=unexpected
-startsecs=5
-startretries=10
-exitcodes=0
-stopsignal=TERM
-stopasgroup=true
-killasgroup=true
-stopwaitsecs=60
-stdout_logfile=/data/audiobook/logs/driver-asr-medium.log
-stdout_logfile_maxbytes=50MB
-stdout_logfile_backups=5
-redirect_stderr=true
-environment=HOME="__APP_HOME__",USER="__APP_USER__"
-
-; -----------------------------------------------------------------------------
-;  Assembler Driver — 领取 assemble 任务，章节合并 + 双遍响度 + AAC
-; -----------------------------------------------------------------------------
-[program:audiobook-driver-assembler]
-command=__PROJECT_DIR__/ops/run-process.sh driver assembler
-directory=__PROJECT_DIR__
-user=__APP_USER__
-umask=0027
-autostart=true
-autorestart=unexpected
-startsecs=5
-startretries=10
-exitcodes=0
-stopsignal=TERM
-stopasgroup=true
-killasgroup=true
-stopwaitsecs=300
-stdout_logfile=/data/audiobook/logs/driver-assembler.log
-stdout_logfile_maxbytes=50MB
-stdout_logfile_backups=5
-redirect_stderr=true
-environment=HOME="__APP_HOME__",USER="__APP_USER__"
+environment=HOME="__APP_HOME__",USER="__APP_USER__",PYTHONPATH="__PROJECT_DIR__/inference/src",AUDIOBOOK_DATA_DIR="/data/audiobook",AUDIOBOOK_MODEL_CACHE="/data/models",HF_HOME="/data/models/huggingface",MODELSCOPE_CACHE="/data/models/modelscope",PYTHONUNBUFFERED="1",PYTHONDONTWRITEBYTECODE="1"
