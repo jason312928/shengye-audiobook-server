@@ -1,7 +1,8 @@
 param(
-    [string]$Python = "C:\Program Files\Python311\python.exe",
+    [string]$Python = "C:\Program Files\Python312\python.exe",
     [string]$Go = "C:\Program Files\Go\bin\go.exe",
-    [string]$Pnpm = "pnpm"
+    [string]$Pnpm = "pnpm",
+    [switch]$EnableAsrMedium
 )
 
 $ErrorActionPreference = "Stop"
@@ -39,9 +40,45 @@ if (-not (Test-Path -LiteralPath $configFile) -and -not (Test-Path -LiteralPath 
 
 $env:PYTHONPATH = Join-Path $projectDir "worker\src"
 
+# ── Export config.yaml for Python drivers ───────────────────────────
+# The Go Controller reads YAML directly. Drivers use AUDIOBOOK_* environment
+# variables, so mirror the simple section/key YAML shape used by this project.
+function Export-AudiobookYamlEnvironment {
+    param([string]$YamlPath)
+    if (-not (Test-Path -LiteralPath $YamlPath)) { return }
+
+    $section = $null
+    foreach ($rawLine in Get-Content -LiteralPath $YamlPath) {
+        if ($rawLine -match '^\s*(?:#.*)?$') { continue }
+        if ($rawLine -match '^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*$') {
+            $section = $Matches[1]
+            continue
+        }
+        if ($section -and $rawLine -match '^\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.*?)\s*$') {
+            $key = $Matches[1]
+            $value = $Matches[2] -replace '\s+#.*$', ''
+            $value = $value.Trim().Trim('"').Trim("'")
+            # Python's Settings model is flat. server/task keys lose their
+            # YAML section prefix; tts/asr keys retain it.
+            if ($section -in @("server", "task")) {
+                $envName = "AUDIOBOOK_$key".ToUpperInvariant()
+            } else {
+                $envName = "AUDIOBOOK_$($section)_$key".ToUpperInvariant()
+            }
+            if (-not [Environment]::GetEnvironmentVariable($envName, "Process")) {
+                [Environment]::SetEnvironmentVariable($envName, $value, "Process")
+            }
+        }
+    }
+    Write-Host "config.yaml 已导出为 Driver 环境变量 ($YamlPath)"
+}
+
+Export-AudiobookYamlEnvironment -YamlPath $configFile
+
 # ── Read backend port ────────────────────────────────────────────────
 function Read-AudiobookPort {
     param([string]$YamlPath, [string]$EnvPath)
+    if ($env:AUDIOBOOK_PORT) { return [int]$env:AUDIOBOOK_PORT }
     if (Test-Path -LiteralPath $YamlPath) {
         $inServer = $false
         foreach ($line in Get-Content -LiteralPath $YamlPath) {
@@ -75,6 +112,23 @@ function Stop-Child {
     }
 }
 
+# ── Controller readiness ────────────────────────────────────────────
+function Wait-ControllerReady {
+    param($Proc, [int]$Port, [int]$TimeoutSeconds = 30)
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        if ($Proc.HasExited) {
+            throw "Controller 启动失败，退出码 $($Proc.ExitCode)"
+        }
+        try {
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -TimeoutSec 2
+            if ($health.status -in @("ok", "degraded")) { return }
+        } catch { }
+        Start-Sleep -Milliseconds 300
+    }
+    throw "Controller 在 $TimeoutSeconds 秒内未就绪（端口 $Port）"
+}
+
 # ── Port check ───────────────────────────────────────────────────────
 $port = Read-AudiobookPort -YamlPath $configFile -EnvPath $envFile
 $listener = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -99,7 +153,10 @@ if (-not (Test-Path -LiteralPath $viteBin)) {
 }
 
 # ── Launch everything ────────────────────────────────────────────────
-$driverKinds = @("tts", "asr_small", "asr_medium", "assembler")
+# ASR Medium is intentionally opt-in: it is only needed for difficult
+# validation tasks and has a much larger memory footprint.
+$driverKinds = @("tts", "asr_small", "assembler")
+if ($EnableAsrMedium) { $driverKinds += "asr_medium" }
 $drivers = @()
 $apiBinary = Join-Path $projectDir "backend\audiobook-api.exe"
 $apiProc = $null
@@ -110,7 +167,18 @@ try {
     & $Go -C (Join-Path $projectDir "backend") build -o $apiBinary .
     if ($LASTEXITCODE -ne 0) { throw "Go Controller 编译失败" }
 
-    # 2. Start Python drivers
+    # 2. Start the Controller first; drivers depend on its internal HTTP API.
+    $apiProc = Start-Process -FilePath $apiBinary `
+        -WorkingDirectory $projectDir `
+        -NoNewWindow -PassThru
+    Wait-ControllerReady -Proc $apiProc -Port $port
+    Write-Host "Controller 已就绪，PID $($apiProc.Id)，端口 $port"
+
+    if (-not $env:AUDIOBOOK_CONTROLLER_URL) {
+        $env:AUDIOBOOK_CONTROLLER_URL = "http://127.0.0.1:$port/"
+    }
+
+    # 3. Start essential Python drivers.
     foreach ($kind in $driverKinds) {
         $proc = Start-Process -FilePath $Python `
             -ArgumentList "-m", "audiobook.drivers", $kind `
@@ -120,13 +188,13 @@ try {
         Write-Host "Driver $kind 已启动，PID $($proc.Id)"
     }
 
-    # 3. Start Go API server
-    Write-Host "Controller 即将启动，所有 4 个 Driver 已就绪：tts / asr_small / asr_medium / assembler"
-    $apiProc = Start-Process -FilePath $apiBinary `
-        -WorkingDirectory $projectDir `
-        -NoNewWindow -PassThru
+    $driverSummary = $driverKinds -join " / "
+    Write-Host "必要 Driver 已就绪：$driverSummary"
+    if (-not $EnableAsrMedium) {
+        Write-Host "ASR Medium 未启动；需要复检时使用 -EnableAsrMedium。"
+    }
 
-    # 4. Start Vite dev server (frontend)
+    # 4. Start Vite dev server (frontend).
     Write-Host "正在启动 Vite 开发服务器..."
     $viteProc = Start-Process -FilePath cmd.exe `
         -ArgumentList "/c", "`"$pnpmPath`" -C `"$frontendDir`" run dev" `
@@ -138,11 +206,22 @@ try {
     Write-Host "  按 Ctrl+C 停止所有服务"
     Write-Host "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-    # Poll the API process; Ctrl+C breaks out via PipelineStoppedException
-    while (-not $apiProc.HasExited) {
-        if ($apiProc.WaitForExit(250)) { break }
+    # Supervise every essential child. Losing any one of them makes the local
+    # stack incomplete, so stop the remaining children and report the failure.
+    while ($true) {
+        if ($apiProc.HasExited) {
+            throw "Controller 已退出，退出码 $($apiProc.ExitCode)"
+        }
+        foreach ($entry in $drivers) {
+            if ($entry.Proc.HasExited) {
+                throw "Driver $($entry.Kind) 已退出，退出码 $($entry.Proc.ExitCode)"
+            }
+        }
+        if ($viteProc.HasExited) {
+            throw "Vite 已退出，退出码 $($viteProc.ExitCode)"
+        }
+        Start-Sleep -Milliseconds 250
     }
-    Write-Host "Controller 已自行退出。"
 }
 catch [System.Management.Automation.PipelineStoppedException] {
     Write-Host "`n[Ctrl+C] 收到中断信号，正在停止所有服务..."
@@ -156,17 +235,18 @@ finally {
         Write-Host "正在停止 Vite 开发服务器 (PID $($viteProc.Id))..."
         Stop-Child -Proc $viteProc -Name "Vite" -GraceMs 2000
     }
-    # Stop Go API
-    if ($apiProc -and -not $apiProc.HasExited) {
-        Write-Host "正在停止 Controller (PID $($apiProc.Id))..."
-        Stop-Child -Proc $apiProc -Name "Controller" -GraceMs 8000
-    }
-    # Stop Python drivers
+    # Stop Python drivers while the Controller is still available for their
+    # final task/heartbeat requests.
     if ($drivers.Count -gt 0) {
         Write-Host "正在停止所有 Driver..."
         foreach ($entry in $drivers) {
             Stop-Child -Proc $entry.Proc -Name "Driver $($entry.Kind)"
         }
+    }
+    # Stop Go API after all drivers are down.
+    if ($apiProc -and -not $apiProc.HasExited) {
+        Write-Host "正在停止 Controller (PID $($apiProc.Id))..."
+        Stop-Child -Proc $apiProc -Name "Controller" -GraceMs 8000
     }
     Write-Host "所有进程已停止。"
 }

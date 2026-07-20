@@ -59,9 +59,9 @@ type Chapter struct {
 	Included        int     `gorm:"column:included;not null;default:1"`
 	RawPath         string  `gorm:"column:raw_path;not null"`
 	NormalizedPath  string  `gorm:"column:normalized_path;not null"`
-	Status          string  `gorm:"column:status;not null"`
+	Status          string  `gorm:"column:status;not null;default:'pending'"`
 	OutputPath      *string `gorm:"column:output_path"`
-	DurationSeconds float64 `gorm:"column:duration_seconds;not null"`
+	DurationSeconds float64 `gorm:"column:duration_seconds;not null;default:0"`
 }
 
 func (Chapter) TableName() string { return "chapters" }
@@ -76,13 +76,13 @@ type Segment struct {
 	GlobalPosition    int      `gorm:"column:global_position;not null;uniqueIndex:uniq_segments_job_gpos,priority:1;index:idx_segments_job_status_pos,priority:3"`
 	SourceText        string   `gorm:"column:source_text;not null"`
 	ModelText         string   `gorm:"column:model_text;not null"`
-	PauseAfterMS      int      `gorm:"column:pause_after_ms;not null"`
+	PauseAfterMS      int      `gorm:"column:pause_after_ms;not null;default:0"`
 	InputHash         string   `gorm:"column:input_hash;not null;index:idx_segments_hash_status,priority:1"`
-	Status            string   `gorm:"column:status;not null;index:idx_segments_job_status_pos,priority:2;index:idx_segments_hash_status,priority:2"`
-	Attempts          int      `gorm:"column:attempts;not null"`
+	Status            string   `gorm:"column:status;not null;default:'pending';index:idx_segments_job_status_pos,priority:2;index:idx_segments_hash_status,priority:2"`
+	Attempts          int      `gorm:"column:attempts;not null;default:0"`
 	AudioPath         *string  `gorm:"column:audio_path"`
-	DurationSeconds   float64  `gorm:"column:duration_seconds;not null"`
-	GenerationSeconds float64  `gorm:"column:generation_seconds;not null"`
+	DurationSeconds   float64  `gorm:"column:duration_seconds;not null;default:0"`
+	GenerationSeconds float64  `gorm:"column:generation_seconds;not null;default:0"`
 	ValidationJSON    *string  `gorm:"column:validation_json"`
 	AsrText           *string  `gorm:"column:asr_text"`
 	Similarity        *float64 `gorm:"column:similarity"`

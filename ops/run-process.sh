@@ -2,6 +2,7 @@
 # run-process.sh — supervisor 启动包装
 #   用法：run-process.sh api
 #         run-process.sh driver <kind>
+#         run-process.sh worker  # 兼容旧 Supervisor 配置，管理全部 Driver
 #   其中 <kind> ∈ { tts, asr_small, asr_medium, assembler }
 # Driver 进程由 Python 入口点 python -m audiobook.drivers <kind> 启动。
 #
@@ -79,6 +80,41 @@ export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
 
 cd "$project_dir"
+
+run_driver_group() {
+  local -a driver_kinds=(tts asr_small assembler asr_medium)
+  local -a driver_pids=()
+  local stopping=0
+
+  stop_driver_group() {
+    stopping=1
+    if ((${#driver_pids[@]} > 0)); then
+      kill -TERM "${driver_pids[@]}" 2>/dev/null || true
+      wait "${driver_pids[@]}" 2>/dev/null || true
+    fi
+  }
+
+  trap stop_driver_group TERM INT EXIT
+  for driver_kind in "${driver_kinds[@]}"; do
+    "$project_dir/.venv/bin/python" -m audiobook.drivers "$driver_kind" &
+    driver_pids+=("$!")
+  done
+
+  # If any essential Driver exits unexpectedly, stop the group and return a
+  # failure so Supervisor restarts the complete, consistent set.
+  set +e
+  wait -n "${driver_pids[@]}"
+  local status=$?
+  set -e
+  if ((stopping == 0)); then
+    echo "Driver 组成员意外退出（状态 $status），正在重启整个 Driver 组。" >&2
+    stop_driver_group
+    trap - EXIT TERM INT
+    return 1
+  fi
+  trap - EXIT TERM INT
+}
+
 case "$process" in
   api)
     exec "$project_dir/bin/audiobook-api"
@@ -94,8 +130,14 @@ case "$process" in
         ;;
     esac
     ;;
+  worker)
+    # Migration bridge for installations whose Supervisor config still has a
+    # single audiobook-worker entry. New installations use four independent
+    # entries from ops/supervisor/audiobook.conf.in.
+    run_driver_group
+    ;;
   *)
-    echo "用法：$0 api | driver <tts|asr_small|asr_medium|assembler>" >&2
+    echo "用法：$0 api | driver <tts|asr_small|asr_medium|assembler> | worker" >&2
     exit 2
     ;;
 esac

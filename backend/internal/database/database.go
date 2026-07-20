@@ -64,21 +64,38 @@ func Open(path string) (*DB, error) {
 	return &DB{DB: gdb, sqlDB: sqlDB}, nil
 }
 
-// Initialize runs AutoMigrate for every model and recreates the
-// partial indexes that GORM's tag syntax cannot express. The 1st
-// schema_migrations row is inserted to match the original behaviour.
+// Initialize creates missing model tables without asking GORM to rewrite
+// existing SQLite tables. The legacy schema uses table-level UNIQUE clauses;
+// glebarez/sqlite's rewrite path misparses those clauses as columns such as
+// "UNIQUE", which can make a valid production database unbootable. Existing
+// tables are therefore changed only by explicit, versioned migrations.
 func (d *DB) Initialize() error {
-	if err := d.DB.AutoMigrate(AllModels()...); err != nil {
-		return fmt.Errorf("auto-migrate: %w", err)
+	for _, model := range AllModels() {
+		if d.DB.Migrator().HasTable(model) {
+			continue
+		}
+		if err := d.DB.AutoMigrate(model); err != nil {
+			return fmt.Errorf("create missing table: %w", err)
+		}
 	}
-	// Partial indexes from schema.sql that GORM tags cannot express.
-	partials := []string{
+	// Keep indexes explicit and idempotent so legacy databases receive the
+	// current query indexes without any table rebuild.
+	indexes := []string{
+		`CREATE INDEX IF NOT EXISTS idx_jobs_status_created ON jobs(status, created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_chapters_job_id ON chapters(job_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_segments_job_status_pos ON segments(job_id, status, global_position)`,
+		`CREATE INDEX IF NOT EXISTS idx_segments_hash_status ON segments(input_hash, status)`,
+		`CREATE INDEX IF NOT EXISTS idx_segments_chapter_id ON segments(chapter_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_events_job_id ON events(job_id, id)`,
 		`CREATE INDEX IF NOT EXISTS idx_tasks_ready  ON tasks(status, priority DESC, created_at) WHERE status = 'ready'`,
 		`CREATE INDEX IF NOT EXISTS idx_tasks_lease  ON tasks(lease_until) WHERE status = 'claimed'`,
+		`CREATE INDEX IF NOT EXISTS idx_tasks_job ON tasks(job_id, kind)`,
+		`CREATE INDEX IF NOT EXISTS idx_tasks_subject ON tasks(subject_id, kind)`,
+		`CREATE INDEX IF NOT EXISTS idx_books_created ON books(created_at)`,
 	}
-	for _, stmt := range partials {
+	for _, stmt := range indexes {
 		if err := d.DB.Exec(stmt).Error; err != nil {
-			return fmt.Errorf("partial index: %w (%s)", err, stmt)
+			return fmt.Errorf("create index: %w (%s)", err, stmt)
 		}
 	}
 	// Record the initial schema version, mirroring the previous
