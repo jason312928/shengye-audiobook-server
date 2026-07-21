@@ -130,11 +130,13 @@ func (w *Worker) tick(ctx context.Context, rq Queue, rr JobRepository) (bool, er
 	var bookkeepingErr error
 	if processErr != nil {
 		w.opts.Log.Warn("Assembler task failed", zap.String("task", task.ID), zap.Error(processErr))
-		if _, err := rq.FailTask(task.ID, processErr.Error(), false); err != nil {
+		retrying, err := rq.FailTask(task.ID, processErr.Error(), true)
+		if err != nil {
 			bookkeepingErr = fmt.Errorf("record assembler task failure: %w", err)
-		}
-		if err := w.opts.Workflow.SetJobStatus(task.JobID, string(domain.JobFailed), strPtr(processErr.Error())); err != nil {
-			bookkeepingErr = errors.Join(bookkeepingErr, fmt.Errorf("record assembler job failure: %w", err))
+		} else if !retrying {
+			if err := w.opts.Workflow.SetJobStatus(task.JobID, string(domain.JobFailed), strPtr(processErr.Error())); err != nil {
+				bookkeepingErr = errors.Join(bookkeepingErr, fmt.Errorf("record assembler job failure: %w", err))
+			}
 		}
 	}
 	if err := w.opts.Workflow.SettleControl(task.JobID); err != nil {
@@ -204,13 +206,13 @@ func (w *Worker) processOne(task Task, rq Queue, rr JobRepository) error {
 		prepared := make([]string, 0, len(items))
 		for _, it := range items {
 			target := filepath.Join(preparedDir, fmt.Sprintf("%08d.flac", it.GlobalPosition))
-			if err := addTailSilence(it.AudioPath, target, it.PauseAfterMS); err != nil {
+			if err := w.addTailSilence(it.AudioPath, target, it.PauseAfterMS); err != nil {
 				return fmt.Errorf("片段 %d 末尾静音失败: %w", it.GlobalPosition, err)
 			}
 			prepared = append(prepared, target)
 		}
 		chapterPath := filepath.Join(chapterDir, fmt.Sprintf("%04d.flac", pos))
-		if err := concatFiles(prepared, chapterPath); err != nil {
+		if err := w.concatFiles(prepared, chapterPath); err != nil {
 			return fmt.Errorf("章节 %d 拼接失败: %w", pos, err)
 		}
 		dur, err := media.Duration(chapterPath)
@@ -229,11 +231,11 @@ func (w *Worker) processOne(task Task, rq Queue, rr JobRepository) error {
 		chapterPaths = append(chapterPaths, c.Path)
 	}
 	fullLossless := filepath.Join(outputDir, "book-lossless.flac")
-	if err := concatFiles(chapterPaths, fullLossless); err != nil {
+	if err := w.concatFiles(chapterPaths, fullLossless); err != nil {
 		return fmt.Errorf("总拼接失败: %w", err)
 	}
 	normalized := filepath.Join(outputDir, "book-normalized.flac")
-	measured, err := loudnorm(fullLossless, normalized, w.opts.Cfg.LoudnessLUFS, w.opts.Cfg.TruePeakDB)
+	measured, err := w.loudnorm(fullLossless, normalized, w.opts.Cfg.LoudnessLUFS, w.opts.Cfg.TruePeakDB)
 	if err != nil {
 		return fmt.Errorf("响度归一化失败: %w", err)
 	}
@@ -261,7 +263,7 @@ func (w *Worker) processOne(task Task, rq Queue, rr JobRepository) error {
 	outputs := make([]map[string]any, 0, len(formats))
 	for _, format := range formats {
 		target := filepath.Join(outputDir, fmt.Sprintf("%s.%s", stem, format))
-		if err := encodeFinal(normalized, metadataPath, job, target, bitrate); err != nil {
+		if err := w.encodeFinal(normalized, metadataPath, job, target, bitrate); err != nil {
 			return fmt.Errorf("编码 %s 失败: %w", format, err)
 		}
 		probe, err := ffprobe(target)
@@ -335,29 +337,64 @@ func chapterListForReport(list []ChapterOut) []map[string]any {
 
 // ── ffmpeg helpers ────────────────────────────────────────────────────
 
-func runFFmpeg(args ...string) error {
-	cmd := exec.Command("ffmpeg", args...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("ffmpeg %s: %s: %w", strings.Join(args[:3], " "), string(out), err)
-	}
-	return nil
+func (w *Worker) runFFmpeg(args ...string) error {
+	return w.runFFmpegRetry(false, 0, args...)
 }
 
-func runFFmpegTimeout(timeout time.Duration, args ...string) error {
-	cmd := exec.Command("ffmpeg", args...)
-	timer := time.AfterFunc(timeout, func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
+func (w *Worker) runFFmpegTimeout(timeout time.Duration, args ...string) error {
+	return w.runFFmpegRetry(true, timeout, args...)
+}
+
+func (w *Worker) runFFmpegRetry(withTimeout bool, timeout time.Duration, args ...string) error {
+	maxRetries := w.opts.Cfg.FFmpegMaxRetries
+	if maxRetries < 0 {
+		maxRetries = 0
+	}
+	retryBase := time.Duration(w.opts.Cfg.FFmpegRetryBaseMs) * time.Millisecond
+	if retryBase <= 0 {
+		retryBase = time.Second
+	}
+	var lastErr error
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		if attempt > 0 {
+			delay := retryBase * time.Duration(1<<(attempt-1))
+			w.opts.Log.Warn("ffmpeg 失败，重试中",
+				zap.Int("attempt", attempt),
+				zap.Int("maxRetries", maxRetries),
+				zap.Duration("delay", delay),
+				zap.Error(lastErr))
+			time.Sleep(delay)
 		}
-	})
-	defer timer.Stop()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("ffmpeg %s: %s: %w", strings.Join(args[:3], " "), string(out), err)
+		cmd := exec.Command("ffmpeg", args...)
+		var timer *time.Timer
+		if withTimeout && timeout > 0 {
+			timer = time.AfterFunc(timeout, func() {
+				if cmd.Process != nil {
+					_ = cmd.Process.Kill()
+				}
+			})
+		}
+		out, err := cmd.CombinedOutput()
+		if timer != nil {
+			timer.Stop()
+		}
+		if err == nil {
+			return nil
+		}
+		lastErr = fmt.Errorf("ffmpeg %s: %s: %w", headArgs(args), string(out), err)
 	}
-	return nil
+	return fmt.Errorf("ffmpeg 重试 %d 次后仍失败: %w", maxRetries, lastErr)
 }
 
-func concatFiles(paths []string, dest string) error {
+func headArgs(args []string) string {
+	n := len(args)
+	if n > 3 {
+		n = 3
+	}
+	return strings.Join(args[:n], " ")
+}
+
+func (w *Worker) concatFiles(paths []string, dest string) error {
 	manifest := dest + ".concat.txt"
 	lines := make([]string, 0, len(paths))
 	for _, p := range paths {
@@ -368,14 +405,14 @@ func concatFiles(paths []string, dest string) error {
 		return err
 	}
 	defer os.Remove(manifest)
-	return runFFmpeg("-hide_banner", "-loglevel", "error", "-y",
+	return w.runFFmpeg("-hide_banner", "-loglevel", "error", "-y",
 		"-f", "concat", "-safe", "0", "-i", manifest,
 		"-c:a", "flac", dest)
 }
 
-func addTailSilence(src, dest string, milliseconds int) error {
+func (w *Worker) addTailSilence(src, dest string, milliseconds int) error {
 	dur := fmt.Sprintf("%.3f", float64(maxInt(milliseconds, 0))/1000.0)
-	return runFFmpeg("-hide_banner", "-loglevel", "error", "-y",
+	return w.runFFmpeg("-hide_banner", "-loglevel", "error", "-y",
 		"-i", src,
 		"-af", "aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono,apad=pad_dur="+dur,
 		"-c:a", "flac", dest)
@@ -406,11 +443,30 @@ func pickAudioStream(probe map[string]any) map[string]any {
 
 var loudnormJSON = regexp.MustCompile(`(?s)\{\s*"input_i".*?\}`)
 
-func loudnorm(src, dest string, lufs, truePeak float64) (map[string]any, error) {
+func (w *Worker) loudnorm(src, dest string, lufs, truePeak float64) (map[string]any, error) {
 	common := fmt.Sprintf("I=%.1f:TP=%.1f:LRA=7", lufs, truePeak)
-	first := exec.Command("ffmpeg", "-hide_banner", "-nostats", "-i", src,
-		"-af", "loudnorm="+common+":print_format=json", "-f", "null", "-")
-	out, _ := first.CombinedOutput()
+	// 第一遍仅测响度，也用重试包装（速度快，重试成本低）
+	var out []byte
+	var firstErr error
+	maxRetries := w.opts.Cfg.FFmpegMaxRetries
+	if maxRetries < 0 {
+		maxRetries = 0
+	}
+	retryBase := time.Duration(w.opts.Cfg.FFmpegRetryBaseMs) * time.Millisecond
+	if retryBase <= 0 {
+		retryBase = time.Second
+	}
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		if attempt > 0 {
+			time.Sleep(retryBase * time.Duration(1<<(attempt-1)))
+		}
+		first := exec.Command("ffmpeg", "-hide_banner", "-nostats", "-i", src,
+			"-af", "loudnorm="+common+":print_format=json", "-f", "null", "-")
+		out, firstErr = first.CombinedOutput()
+		if firstErr == nil {
+			break
+		}
+	}
 	matches := loudnormJSON.FindAll(out, -1)
 	if len(matches) == 0 {
 		return nil, fmt.Errorf("loudnorm first pass failed: %s", string(out))
@@ -423,7 +479,7 @@ func loudnorm(src, dest string, lufs, truePeak float64) (map[string]any, error) 
 		common,
 		measured["input_i"], measured["input_tp"], measured["input_lra"], measured["input_thresh"], measured["target_offset"],
 	)
-	if err := runFFmpegTimeout(2*time.Hour, "-hide_banner", "-loglevel", "error", "-y",
+	if err := w.runFFmpegTimeout(2*time.Hour, "-hide_banner", "-loglevel", "error", "-y",
 		"-i", src, "-af", filter, "-ar", "24000", "-ac", "1", "-c:a", "flac", dest); err != nil {
 		return nil, err
 	}
@@ -454,7 +510,7 @@ func escMeta(s string) string {
 	return r.Replace(s)
 }
 
-func encodeFinal(normalized, metadata string, job JobInfo, target, bitrate string) error {
+func (w *Worker) encodeFinal(normalized, metadata string, job JobInfo, target, bitrate string) error {
 	args := []string{
 		"-hide_banner", "-loglevel", "error", "-y",
 		"-i", normalized,
@@ -475,7 +531,7 @@ func encodeFinal(normalized, metadata string, job JobInfo, target, bitrate strin
 		"-metadata", "language="+job.Language,
 		target,
 	)
-	return runFFmpegTimeout(2*time.Hour, args...)
+	return w.runFFmpegTimeout(2*time.Hour, args...)
 }
 
 func fileSize(path string) int64 {

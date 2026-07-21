@@ -321,9 +321,36 @@ func (w *Worker) writeSegmentAudio(workDir string, position int, audio []byte, s
 		"-f", "flac",
 		tmp,
 	}
-	cmd := exec.Command("ffmpeg", args...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("ffmpeg 转码失败: %s: %w", string(out), err)
+	// 带重试的 ffmpeg 转码，应对瞬态 I/O 或系统负载波动
+	var ffmpegErr error
+	maxRetries := w.opts.Cfg.FFmpegMaxRetries
+	if maxRetries < 0 {
+		maxRetries = 0
+	}
+	retryBase := time.Duration(w.opts.Cfg.FFmpegRetryBaseMs) * time.Millisecond
+	if retryBase <= 0 {
+		retryBase = time.Second
+	}
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		if attempt > 0 {
+			delay := retryBase * time.Duration(1<<(attempt-1))
+			w.opts.Log.Warn("ffmpeg 转码失败，重试中",
+				zap.Int("attempt", attempt),
+				zap.Int("maxRetries", maxRetries),
+				zap.Duration("delay", delay),
+				zap.Error(ffmpegErr))
+			time.Sleep(delay)
+		}
+		cmd := exec.Command("ffmpeg", args...)
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			ffmpegErr = nil
+			break
+		}
+		ffmpegErr = fmt.Errorf("ffmpeg 转码失败: %s: %w", string(out), err)
+	}
+	if ffmpegErr != nil {
+		return "", fmt.Errorf("ffmpeg 重试 %d 次后仍失败: %w", maxRetries, ffmpegErr)
 	}
 	if err := os.Rename(tmp, out); err != nil {
 		return "", err

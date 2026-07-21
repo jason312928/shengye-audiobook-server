@@ -58,8 +58,10 @@ type Config struct {
 	MaxUploadMB       int64
 	MaxEPUBFiles      int
 	MaxEPUBUnpackedMB int64
-	DefaultQuality    string
-	MaxRetries        int
+	DefaultQuality      string
+	MaxRetries          int
+	FFmpegMaxRetries    int
+	FFmpegRetryBaseMs   int
 	TTSBackend        string
 	TTSModelPreset    string
 	TTSModelClone     string
@@ -344,6 +346,8 @@ func applyDefaults(v *viper.Viper) {
 
 	v.SetDefault("task.default_quality", "standard")
 	v.SetDefault("task.max_retries", 2)
+	v.SetDefault("task.ffmpeg_max_retries", 3)
+	v.SetDefault("task.ffmpeg_retry_base_ms", 1000)
 	v.SetDefault("task.worker_poll_seconds", 1.0)
 	v.SetDefault("task.aac_bitrate", "96k")
 	v.SetDefault("task.loudness_lufs", -18.0)
@@ -420,6 +424,8 @@ func configFromViper(v *viper.Viper) Config {
 		MaxEPUBUnpackedMB:          int64(v.GetInt("server.max_epub_unpacked_mb")),
 		DefaultQuality:             v.GetString("task.default_quality"),
 		MaxRetries:                 v.GetInt("task.max_retries"),
+		FFmpegMaxRetries:           v.GetInt("task.ffmpeg_max_retries"),
+		FFmpegRetryBaseMs:          v.GetInt("task.ffmpeg_retry_base_ms"),
 		WorkerPollSeconds:          v.GetFloat64("task.worker_poll_seconds"),
 		AACBitrate:                 v.GetString("task.aac_bitrate"),
 		LoudnessLUFS:               v.GetFloat64("task.loudness_lufs"),

@@ -67,7 +67,7 @@ func (d *DB) ClaimTask(kind, workerID string) (Task, error) {
 		Joins("JOIN jobs ON jobs.id = candidate.job_id").
 		Where("candidate.status = ?", TaskStatusReady).
 		Where("candidate.kind = ?", kind).
-		Where("jobs.status IN ?", []string{"queued", "running"}).
+		Where("jobs.status IN ?", []string{"queued", "running", "assembling"}).
 		Where("candidate.depends_on IS NULL OR candidate.depends_on IN (?)", completedDependencies).
 		Order("candidate.priority DESC, candidate.created_at ASC").
 		Limit(1)

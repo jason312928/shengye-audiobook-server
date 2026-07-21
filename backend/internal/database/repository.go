@@ -10,7 +10,6 @@ import (
 	"audiobook/backend/internal/domain"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // ErrNotFound is returned by every read method when the row is
@@ -517,6 +516,10 @@ func refreshJobAggregates(tx *gorm.DB, jobID string) error {
 // AddOutput records (or replaces) an output (m4a/m4b) for a job.
 // Called by the assembler driver once ffmpeg has produced the
 // deliverable.
+//
+// Uses delete-then-insert in a transaction to avoid ON CONFLICT
+// (the glebarez/sqlite driver does not support excluded.* in
+// DO UPDATE for models that lack updated_at).
 func (d *DB) AddOutput(jobID string, output map[string]any) error {
 	format, _ := output["format"].(string)
 	if format == "" {
@@ -552,10 +555,12 @@ func (d *DB) AddOutput(jobID string, output map[string]any) error {
 	if v, ok := output["report_path"].(string); ok && v != "" {
 		row.ReportPath = &v
 	}
-	return d.DB.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "job_id"}, {Name: "format"}},
-		DoUpdates: clause.AssignmentColumns([]string{"path", "size_bytes", "duration_seconds", "codec", "bitrate", "sample_rate", "channels", "chapter_count", "report_path", "created_at"}),
-	}).Create(&row).Error
+	return d.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("job_id = ? AND format = ?", jobID, format).Delete(&Output{}).Error; err != nil {
+			return err
+		}
+		return tx.Create(&row).Error
+	})
 }
 
 // CompleteChapters marks a batch of chapters as completed and stores
