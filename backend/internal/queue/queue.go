@@ -1,37 +1,38 @@
 // Package queue wraps the task queue and driver registry so HTTP and
 // controller layers don't speak SQL directly. All access goes through the
 // Database in internal/database; this package only provides typed
-// helpers, validation, and the public Task/Driver shapes.
+// helpers, validation, and the public Task shape.
 package queue
 
 import (
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"audiobook/backend/internal/database"
+
+	"gorm.io/gorm"
 )
 
 // Task is the public view of a row in the `tasks` table. It is a value
-// type to discourage drivers from mutating state outside the queue.
+// type to discourage workers from mutating state outside the queue.
 type Task = database.Task
-
-// Driver is the public view of a row in the `drivers` table.
-type Driver = database.Driver
-
-// DriverStaleAfter is the heartbeat window after which a driver is
-// considered offline by health checks.
-const DriverStaleAfter = 15 * time.Second
 
 // Manager is the single entry point for the task queue. Construct it
 // once at process start and inject it into HTTP handlers / controller
 // code.
 type Manager struct {
-	db *database.DB
+	db         *database.DB
+	maxRetries int
 }
 
 // New wires a manager around an already-initialised database handle.
-func New(db *database.DB) *Manager { return &Manager{db: db} }
+func New(db *database.DB, configuredRetries ...int) *Manager {
+	maxRetries := 2
+	if len(configuredRetries) > 0 && configuredRetries[0] >= 0 {
+		maxRetries = configuredRetries[0]
+	}
+	return &Manager{db: db, maxRetries: maxRetries}
+}
 
 // DB exposes the underlying database for callers that still need raw
 // access (e.g., repository helpers and tests). Prefer Manager methods.
@@ -41,16 +42,44 @@ func (m *Manager) DB() *database.DB { return m.db }
 // carries everything the TTS driver needs to render the segment
 // (options, voice reference, paths).
 func (m *Manager) EnqueueSegment(segmentID, jobID string, payload SegmentPayload) error {
-	return m.db.EnqueueTask(newTaskID(), jobID, database.TaskKindGenerate, segmentID, defaultPriority, payload.ToMap())
+	payload.SegmentID = segmentID
+	payload.JobID = jobID
+	return m.EnqueueSegments(jobID, []SegmentPayload{payload})
+}
+
+// EnqueueSegments inserts a job's synthesis fan-out atomically. A queue write
+// failure can no longer leave a job with only a prefix of its segments.
+func (m *Manager) EnqueueSegments(jobID string, payloads []SegmentPayload) error {
+	return m.db.Transaction(func(tx *gorm.DB) error {
+		ts := database.Now()
+		for _, payload := range payloads {
+			payload.JobID = jobID
+			raw, err := json.Marshal(payload)
+			if err != nil {
+				return err
+			}
+			task := database.Task{
+				ID: newTaskID(), JobID: jobID, Kind: database.TaskKindGenerate,
+				SubjectID: payload.SegmentID, PayloadJSON: string(raw),
+				Priority: defaultPriority, Status: database.TaskStatusReady,
+				CreatedAt: ts, UpdatedAt: ts,
+			}
+			if err := tx.Create(&task).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // EnqueueValidation creates a validation task. kind must be
 // "validate_small" or "validate_medium"; the segment is the subject.
-func (m *Manager) EnqueueValidation(segmentID, jobID, kind string) error {
+func (m *Manager) EnqueueValidation(segmentID, jobID, kind, dependsOn, language string) error {
 	if kind != database.TaskKindValidateSmall && kind != database.TaskKindValidateMed {
 		return fmt.Errorf("unsupported validation kind %q", kind)
 	}
-	return m.db.EnqueueTask(newTaskID(), jobID, kind, segmentID, defaultPriority, map[string]any{"segment_id": segmentID})
+	return m.db.EnqueueTask(newTaskID(), jobID, kind, segmentID, defaultPriority,
+		map[string]any{"segment_id": segmentID, "language": language}, dependsOn)
 }
 
 // EnqueueAssemble creates an `assemble` task for a job. subject_id
@@ -60,21 +89,34 @@ func (m *Manager) EnqueueAssemble(jobID string, dependsOn string) error {
 	return m.db.EnqueueAssemble(newTaskID(), jobID, dependsOn, payload)
 }
 
-// ClaimTask is invoked by drivers on every poll. Returns sql.ErrNoRows
+// ClaimTask is invoked by workers on every poll. Returns sql.ErrNoRows
 // when the queue is empty; callers should treat that as a normal idle
 // signal, not an error.
 func (m *Manager) ClaimTask(kind, driverID string) (Task, error) {
 	return m.db.ClaimTask(kind, driverID)
 }
 
-// CompleteTask is invoked by a driver after a successful run. The task
+// CompleteTask is invoked by a worker after a successful run. The task
 // must currently be in the `claimed` state.
 func (m *Manager) CompleteTask(id string) error { return m.db.CompleteTask(id) }
 
-// FailTask is invoked by a driver after an unrecoverable failure.
+func (m *Manager) RenewTaskLease(id, workerID string) error {
+	return m.db.RenewTaskLease(id, workerID)
+}
+
+// FailTask is invoked by a worker after an unsuccessful attempt.
 // retry=true re-queues the task; false marks it terminally failed.
-func (m *Manager) FailTask(id, reason string, retry bool) error {
-	return m.db.FailTask(id, reason, retry)
+func (m *Manager) FailTask(id, reason string, retry bool) (bool, error) {
+	if retry {
+		task, err := m.db.GetTask(id)
+		if err != nil {
+			return false, err
+		}
+		// Attempts is incremented when a task is claimed. maxRetries is
+		// the number of retries after the first attempt.
+		retry = task.Attempts <= m.maxRetries
+	}
+	return retry, m.db.FailTask(id, reason, retry)
 }
 
 // CancelJobTasks cancels every still-unfinished task of a job. Used
@@ -86,16 +128,6 @@ func (m *Manager) CancelJobTasks(jobID string) error {
 // ReclaimExpiredTasks re-queues every claimed task whose lease has
 // elapsed. Should be called on a ticker; idempotent.
 func (m *Manager) ReclaimExpiredTasks() (int, error) { return m.db.ReclaimExpiredTasks() }
-
-// TouchDriver records/refreshes a driver heartbeat.
-func (m *Manager) TouchDriver(id string, kinds []string, version, device string, metadata map[string]any) error {
-	return m.db.TouchDriver(id, kinds, version, device, metadata)
-}
-
-// ListActiveDrivers returns drivers seen within DriverStaleAfter.
-func (m *Manager) ListActiveDrivers() ([]Driver, error) {
-	return m.db.ListActiveDrivers(DriverStaleAfter)
-}
 
 // SegmentPayload is the standard payload for a `generate` task.
 type SegmentPayload struct {

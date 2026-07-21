@@ -19,8 +19,12 @@ import (
 	"audiobook/backend/internal/config"
 	"audiobook/backend/internal/controller"
 	"audiobook/backend/internal/database"
+	"audiobook/backend/internal/inference"
+	"audiobook/backend/internal/modelcatalog"
 	"audiobook/backend/internal/observability"
 	"audiobook/backend/internal/queue"
+	"audiobook/backend/internal/runtimeconfig"
+	"audiobook/backend/internal/taskruntime"
 	"audiobook/backend/internal/tts"
 
 	"go.uber.org/zap"
@@ -37,7 +41,9 @@ func main() {
 		ServiceVersion: versionOrDev(),
 		Environment:    envOr("AUDIOBOOK_ENV", "dev"),
 		LogLevel:       envOr("AUDIOBOOK_LOG_LEVEL", "info"),
-		LogFormat:      envOr("AUDIOBOOK_LOG_FORMAT", "json"),
+		// Console is the useful local default: compact, readable and coloured.
+		// Deployments that ship structured logs can still set this to json.
+		LogFormat:      envOr("AUDIOBOOK_LOG_FORMAT", "console"),
 		MetricsEnabled: envBool("AUDIOBOOK_METRICS_ENABLED", true),
 		MetricsPath:    envOr("AUDIOBOOK_METRICS_PATH", "/metrics"),
 		TracingEnabled: envBool("AUDIOBOOK_TRACING_ENABLED", false),
@@ -59,11 +65,83 @@ func main() {
 		_ = obs.Shutdown(context.Background())
 		os.Exit(1)
 	}
+	cfg, err = runtimeconfig.LoadOrMigrate(db, cfg)
+	if err != nil {
+		obs.Logger.Error("runtime config migration failed", zap.Error(err))
+		_ = obs.Shutdown(context.Background())
+		os.Exit(1)
+	}
+	if err := modelcatalog.MigrateLegacy(db, cfg); err != nil {
+		obs.Logger.Error("model catalogue migration failed", zap.Error(err))
+		_ = obs.Shutdown(context.Background())
+		os.Exit(1)
+	}
+	profiles, err := db.ListModelProfiles()
+	if err != nil {
+		obs.Logger.Error("load model catalogue failed", zap.Error(err))
+		_ = obs.Shutdown(context.Background())
+		os.Exit(1)
+	}
+	cfg, err = modelcatalog.ApplyActive(cfg, profiles)
+	if err != nil {
+		obs.Logger.Error("resolve active model failed", zap.Error(err))
+		_ = obs.Shutdown(context.Background())
+		os.Exit(1)
+	}
 
 	// Build the queue + controller used by HTTP handlers and the
 	// in-process workers.
-	q := queue.New(db)
-	jobs := controller.NewJobs(cfg, db, q)
+	q := queue.New(db, cfg.MaxRetries)
+	app := controller.New(cfg, db, q)
+	if recovered, recoverErr := app.RecoverInterrupted(); recoverErr != nil {
+		obs.Logger.Error("recover interrupted tasks failed", zap.Error(recoverErr))
+		_ = obs.Shutdown(context.Background())
+		os.Exit(1)
+	} else if recovered > 0 {
+		obs.Logger.Info("recovered interrupted tasks", zap.Int("tasks", recovered))
+	}
+	if err := app.SettlePendingControls(); err != nil {
+		obs.Logger.Error("settle recovered control states failed", zap.Error(err))
+		_ = obs.Shutdown(context.Background())
+		os.Exit(1)
+	}
+	leaseReclaimer := taskruntime.Start(taskruntime.Options{
+		Name: "queue lease reclaimer", Log: obs.Logger.Named("queue-reclaimer"),
+		PollInterval: time.Duration(database.TaskLeaseSeconds/2) * time.Second,
+		Tick: func(context.Context) (bool, error) {
+			count, err := q.ReclaimExpiredTasks()
+			if err == nil {
+				err = app.SettlePendingControls()
+			}
+			return count > 0, err
+		},
+	})
+
+	// Bring up the local Python inference servers (TTS / ASR) when
+	// the user has opted into in-process lifecycle management. The
+	// Manager owns their PIDs from this point on, probes /health,
+	// restarts on crash, and stops them when the Controller exits.
+	// The returned ttsURL / asrURL are echoed back so the
+	// dispatchers talk to whichever port we actually spawned on
+	// (in case the operator left the default).
+	inferenceMgr, ttsLocalURL, asrLocalURL, err := inference.BuildFromConfig(cfg, obs.Logger.Logger)
+	if err != nil {
+		obs.Logger.Error("inference manager setup failed", zap.Error(err))
+		_ = obs.Shutdown(context.Background())
+		os.Exit(1)
+	}
+	bootCtx, bootCancel := context.WithCancel(context.Background())
+	defer bootCancel()
+	if inferenceMgr != nil {
+		// 90s gives Qwen3-TTS enough headroom to download + load
+		// on a cold cache. The Manager keeps running either way;
+		// the timeout only decides whether we block startup.
+		inferenceMgr.StartAndWait(bootCtx, 90*time.Second)
+		defer inferenceMgr.Stop()
+	}
+	cfg.TTSLocalURL = ttsLocalURL
+	cfg.ASRLocalURL = asrLocalURL
+	app.Config = cfg
 
 	// Construct the TTS dispatchers. The local one is always built
 	// (cheap) so a future "auto" mode can fall back. The online one
@@ -76,7 +154,7 @@ func main() {
 	if cfg.TTSAPIURL != "" && (cfg.TTSBackend == "online" || cfg.TTSBackend == "auto") {
 		onlineDispatcher = tts.NewOnlineDispatcher(tts.OnlineOptions{
 			APIURL:       cfg.TTSAPIURL,
-			APIKey:       firstNonEmpty(cfg.TTSAPIKey, envOr("AUDIOBOOK_TTS_API_KEY", "")),
+			APIKey:       config.FirstNonEmpty(cfg.TTSAPIKey, envOr("AUDIOBOOK_TTS_API_KEY", "")),
 			APIModel:     cfg.TTSAPIModel,
 			Backend:      cfg.TTSOnlineBackend,
 			RequestTpl:   cfg.TTSAPIRequestTemplate,
@@ -95,9 +173,9 @@ func main() {
 	}
 
 	// Construct the ASR dispatchers. The shape mirrors TTS:
-	// local + online + auto. Online today is generic-only; the
-	// user fills api_request_template + api_response_path. We
-	// still only build the online dispatcher when the user opted
+	// local + online + auto. Online supports built-in OpenAI and
+	// DashScope protocols plus the generic template escape hatch.
+	// We still only build the online dispatcher when the user opted
 	// into online (or auto) and provided an api_url, so a
 	// misconfiguration is loud and not silent.
 	var (
@@ -108,18 +186,20 @@ func main() {
 		asrLocal = asr.NewLocalDispatcher(
 			cfg.ASRLocalURL,
 			time.Duration(cfg.ASRLocalTimeoutSeconds*float64(time.Second)),
+			cfg.ASRModel,
+			cfg.ASRModelMedium,
 		)
 	}
 	if cfg.ASRAPIURL != "" && (cfg.ASRBackend == "online" || cfg.ASRBackend == "auto") {
 		asrOnline = asr.NewOnlineDispatcher(asr.OnlineOptions{
-			APIURL:        cfg.ASRAPIURL,
-			APIKey:        firstNonEmpty(cfg.ASRAPIKey, envOr("AUDIOBOOK_ASR_API_KEY", "")),
-			APIModel:      cfg.ASRAPIModel,
-			RequestTpl:    cfg.ASRAPIRequestTemplate,
-			ResponsePath:  cfg.ASRAPIResponsePath,
-			ExtraHeaders:  cfg.ASRAPIExtraHeaders,
-			Timeout:       time.Duration(cfg.ASRAPITimeoutSeconds * float64(time.Second)),
-			ProviderLabel: cfg.ASROnlineBackend,
+			APIURL:       cfg.ASRAPIURL,
+			APIKey:       config.FirstNonEmpty(cfg.ASRAPIKey, envOr("AUDIOBOOK_ASR_API_KEY", "")),
+			APIModel:     cfg.ASRAPIModel,
+			RequestTpl:   cfg.ASRAPIRequestTemplate,
+			ResponsePath: cfg.ASRAPIResponsePath,
+			ExtraHeaders: cfg.ASRAPIExtraHeaders,
+			Timeout:      time.Duration(cfg.ASRAPITimeoutSeconds * float64(time.Second)),
+			Backend:      cfg.ASROnlineBackend,
 		})
 	}
 
@@ -128,9 +208,9 @@ func main() {
 	// assembler; TTS / ASR are gated on the user choosing
 	// something that exercises them.
 	var (
-		ttsWorkers      []*tts.Worker
-		asrWorkers      []*asr.Worker
-		assemblerWorker *assembler.Worker
+		ttsWorkers       []*tts.Worker
+		asrWorkers       []*asr.Worker
+		assemblerWorkers []*assembler.Worker
 	)
 	ttsCount := cfg.TTSWorkerCount
 	if ttsCount <= 0 {
@@ -141,44 +221,56 @@ func main() {
 			Cfg:      cfg,
 			Queue:    q,
 			DB:       db,
+			Workflow: app,
 			Online:   onlineDispatcher,
 			Local:    localDispatcher,
 			Log:      obs.Logger.Named("tts-worker"),
 			WorkerID: "tts-worker-" + strconv.Itoa(i+1),
+			PollMS:   int(cfg.WorkerPollSeconds * 1000),
 		}))
 	}
 
-	asrCount := cfg.ASRWorkerCount
-	if asrCount <= 0 {
-		asrCount = 1
-	}
-	for i := 0; i < asrCount; i++ {
-		asrWorkers = append(asrWorkers, asr.Start(asr.Options{
-			Cfg:           cfg,
-			Queue:         q,
-			DB:            db,
-			Local:         asrLocal,
-			Online:        asrOnline,
-			Log:           obs.Logger.Named("asr-worker"),
-			WorkerID:      "asr-worker-" + strconv.Itoa(i+1),
-			AcceptSim:     cfg.ASRAcceptSimilarity,
-			ShortPhoneSim: cfg.ASRShortPhoneticSimilarity,
-		}))
+	if cfg.ASREnabled {
+		asrCount := cfg.ASRWorkerCount
+		if asrCount <= 0 {
+			asrCount = 1
+		}
+		for i := 0; i < asrCount; i++ {
+			asrWorkers = append(asrWorkers, asr.Start(asr.Options{
+				Cfg:           cfg,
+				Queue:         q,
+				DB:            db,
+				Workflow:      app,
+				Local:         asrLocal,
+				Online:        asrOnline,
+				Log:           obs.Logger.Named("asr-worker"),
+				WorkerID:      "asr-worker-" + strconv.Itoa(i+1),
+				AcceptSim:     cfg.ASRAcceptSimilarity,
+				ShortPhoneSim: cfg.ASRShortPhoneticSimilarity,
+				PollMS:        int(cfg.WorkerPollSeconds * 1000),
+			}))
+		}
 	}
 
-	assemblerWorker = assembler.Start(assembler.Options{
-		Cfg:      cfg,
-		Queue:    q,
-		DB:       db,
-		Jobs:     jobs,
-		Log:      obs.Logger.Named("assembler-worker"),
-		WorkerID: "assembler-worker-1",
-	})
+	assemblerCount := cfg.AssemblerWorkerCount
+	if assemblerCount <= 0 {
+		assemblerCount = 1
+	}
+	for i := 0; i < assemblerCount; i++ {
+		assemblerWorkers = append(assemblerWorkers, assembler.Start(assembler.Options{
+			Cfg: cfg, Queue: q, DB: db, Workflow: app,
+			Log: obs.Logger.Named("assembler-worker"), WorkerID: "assembler-worker-" + strconv.Itoa(i+1),
+			PollMS: int(cfg.WorkerPollSeconds * 1000),
+		}))
+	}
 
 	// The HTTP layer needs to know how many of each worker stage
 	// were started; it surfaces that on /api/health.
-	router, apiLayer := api.New(cfg, db, obs)
-	apiLayer.SetWorkersReady(len(ttsWorkers), len(asrWorkers), 1)
+	router, apiLayer := api.New(api.Dependencies{
+		DB: db, Controller: app, Queue: q,
+		Observe: obs, Inference: inferenceMgr,
+	})
+	apiLayer.SetWorkersReady(len(ttsWorkers), len(asrWorkers), len(assemblerWorkers))
 	apiLayer.SetWorkerDetail("tts", ttsDispatchDetail(cfg, onlineDispatcher, localDispatcher))
 	apiLayer.SetWorkerDetail("asr", asrDispatchDetail(cfg, asrLocal, asrOnline))
 	apiLayer.SetWorkerDetail("assembler", "ffmpeg 本地编码")
@@ -201,14 +293,15 @@ func main() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
+		leaseReclaimer.Stop()
 		for _, w := range ttsWorkers {
 			w.Stop()
 		}
 		for _, w := range asrWorkers {
 			w.Stop()
 		}
-		if assemblerWorker != nil {
-			assemblerWorker.Stop()
+		for _, w := range assemblerWorkers {
+			w.Stop()
 		}
 		_ = obs.Shutdown(shutdownCtx)
 	}()
@@ -285,19 +378,6 @@ func asrDispatchDetail(cfg config.Config, local, online asr.Dispatcher) string {
 		return strings.Join(parts, " → ")
 	}
 	return cfg.ASRBackend
-}
-
-// firstNonEmpty returns the first non-empty string in values, or "" if
-// every value is empty. Used so the YAML api_key wins but the
-// AUDIOBOOK_*_API_KEY env var is the fallback for container
-// deployments that prefer not to put secrets on disk.
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 func envOr(k, def string) string {

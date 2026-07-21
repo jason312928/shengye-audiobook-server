@@ -1,7 +1,7 @@
 // Package controller holds the orchestration layer between HTTP
 // handlers and the database/queue. It owns multi-step workflows
 // (job creation, segment accept/reopen, job pause/resume/cancel) and
-// emits task-queue events whenever downstream drivers need to react.
+// emits task-queue events whenever downstream workers need to react.
 package controller
 
 import (
@@ -11,32 +11,37 @@ import (
 
 	"audiobook/backend/internal/config"
 	"audiobook/backend/internal/database"
-	"audiobook/backend/internal/lifecycle"
-	"audiobook/backend/internal/model"
+	"audiobook/backend/internal/domain"
 	"audiobook/backend/internal/queue"
 
 	"gorm.io/gorm"
 )
 
-// Jobs is the public entry point for job/segment workflows.
-// Construct it once at process start and inject it into HTTP
-// handlers.
-type Jobs struct {
-	Cfg   config.Config
-	DB    *database.DB
-	Queue *queue.Manager
+// Controller is the process-wide application layer. It owns ingestion and
+// job/segment workflows and is shared by HTTP handlers and pipeline workers.
+type Controller struct {
+	Config config.Config
+	DB     *database.DB
+	Queue  *queue.Manager
 }
 
-// NewJobs wires the controller with its dependencies.
-func NewJobs(cfg config.Config, db *database.DB, q *queue.Manager) *Jobs {
-	return &Jobs{Cfg: cfg, DB: db, Queue: q}
+// New wires the application controller with its dependencies.
+func New(cfg config.Config, db *database.DB, q *queue.Manager) *Controller {
+	return &Controller{Config: cfg, DB: db, Queue: q}
 }
 
 // CreateSegmentTasks walks the segments of a freshly created job
 // and enqueues a `generate` task for each one. Called by the HTTP
 // layer after service.CreateJob has finished writing the job,
 // chapters, and segments.
-func (j *Jobs) CreateSegmentTasks(jobID string, options model.GenerationOptions) error {
+func (j *Controller) CreateSegmentTasks(jobID string, options domain.GenerationOptions) error {
+	var job database.Job
+	if err := j.DB.Select("id", "work_dir").First(&job, "id = ?", jobID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return database.ErrNotFound
+		}
+		return err
+	}
 	var segs []struct {
 		ID             string
 		GlobalPosition int
@@ -51,45 +56,35 @@ func (j *Jobs) CreateSegmentTasks(jobID string, options model.GenerationOptions)
 		return err
 	}
 	optionsJSON, _ := encodeOptions(options)
+	payloads := make([]queue.SegmentPayload, 0, len(segs))
 	for _, s := range segs {
-		if err := j.Queue.EnqueueSegment(s.ID, jobID, queue.SegmentPayload{
+		payloads = append(payloads, queue.SegmentPayload{
 			SegmentID: s.ID, JobID: jobID, GlobalPosition: s.GlobalPosition,
 			ModelText: s.ModelText, InputHash: s.InputHash,
-			OptionsJSON: string(optionsJSON),
-		}); err != nil {
-			return err
-		}
+			OptionsJSON: string(optionsJSON), WorkDir: job.WorkDir,
+		})
 	}
-	return nil
+	return j.Queue.EnqueueSegments(jobID, payloads)
 }
 
 // RequestAction implements pause/resume/cancel/retry as a
-// state-machine transition. The transition table is in package lifecycle.
-func (j *Jobs) RequestAction(jobID, action string) (string, error) {
-	transitions := map[string]map[lifecycle.JobStatus]lifecycle.JobStatus{
-		"pause":  {lifecycle.JobQueued: lifecycle.JobPausing, lifecycle.JobRunning: lifecycle.JobPausing},
-		"resume": {lifecycle.JobPaused: lifecycle.JobQueued},
-		"cancel": {lifecycle.JobQueued: lifecycle.JobCancelling, lifecycle.JobPaused: lifecycle.JobCancelling, lifecycle.JobRunning: lifecycle.JobCancelling, lifecycle.JobPausing: lifecycle.JobCancelling, lifecycle.JobAssembling: lifecycle.JobCancelling},
-		"retry":  {lifecycle.JobFailed: lifecycle.JobQueued, lifecycle.JobCancelled: lifecycle.JobQueued},
-	}
-	var state lifecycle.JobStatus
-	var target lifecycle.JobStatus
+// state-machine transition. The transition table is in package domain.
+func (j *Controller) RequestAction(jobID, action string) (string, error) {
+	var state domain.JobStatus
+	var target domain.JobStatus
 	err := j.DB.Transaction(func(tx *gorm.DB) error {
-		var st string
-		if e := tx.Model(&database.Job{}).Select("status").Where("id = ?", jobID).Scan(&st).Error; e != nil {
+		var row database.Job
+		if e := tx.Select("id", "status").First(&row, "id = ?", jobID).Error; e != nil {
 			if errors.Is(e, gorm.ErrRecordNotFound) {
 				return database.ErrNotFound
 			}
 			return e
 		}
-		state = lifecycle.JobStatus(st)
-		t, ok := transitions[action][state]
-		if !ok {
+		state = domain.JobStatus(row.Status)
+		var e error
+		target, e = domain.JobActionTarget(action, state)
+		if e != nil {
 			return fmt.Errorf("%w: 任务状态 %s 不能执行 %s", database.ErrConflict, state, action)
-		}
-		target = t
-		if e := lifecycle.ApplyJobTransition(state, target); e != nil {
-			return e
 		}
 		retry := 0
 		if action == "retry" {
@@ -119,11 +114,31 @@ func (j *Jobs) RequestAction(jobID, action string) (string, error) {
 	}
 	switch action {
 	case "cancel":
-		_ = j.Queue.CancelJobTasks(jobID)
-	case "retry":
-		if e := j.CreateSegmentTasks(jobID, model.DefaultOptions()); e != nil {
+		if e := j.Queue.CancelJobTasks(jobID); e != nil {
 			return string(target), e
 		}
+		if e := j.SettleControl(jobID); e != nil {
+			return string(target), e
+		}
+	case "pause":
+		if e := j.SettleControl(jobID); e != nil {
+			return string(target), e
+		}
+	case "retry":
+		detail, e := j.DB.GetJob(jobID)
+		if e != nil {
+			return string(target), e
+		}
+		if e := j.CreateSegmentTasks(jobID, detail.Options); e != nil {
+			return string(target), e
+		}
+	}
+	if action == "pause" || action == "cancel" {
+		var row database.Job
+		if e := j.DB.Select("status").First(&row, "id = ?", jobID).Error; e != nil {
+			return string(target), e
+		}
+		target = domain.JobStatus(row.Status)
 	}
 	return string(target), nil
 }
@@ -131,20 +146,22 @@ func (j *Jobs) RequestAction(jobID, action string) (string, error) {
 // RegenerateSegment rewinds a single segment to `pending` and
 // enqueues a fresh `generate` task. The same logic used to live in
 // database.RegenerateSegment; it now uses FSM and the queue.
-func (j *Jobs) RegenerateSegment(segmentID, modelText, inputHash string) (string, error) {
+func (j *Controller) RegenerateSegment(segmentID, modelText, inputHash string) (string, error) {
 	var jobID string
+	var globalPosition int
 	err := j.DB.Transaction(func(tx *gorm.DB) error {
 		var s database.Segment
-		if e := tx.Select("job_id, status").First(&s, "id = ?", segmentID).Error; e != nil {
+		if e := tx.Select("job_id", "status", "global_position").First(&s, "id = ?", segmentID).Error; e != nil {
 			if errors.Is(e, gorm.ErrRecordNotFound) {
 				return database.ErrNotFound
 			}
 			return e
 		}
-		if e := lifecycle.ApplySegmentTransition(lifecycle.SegmentStatus(s.Status), lifecycle.SegmentPending); e != nil {
+		if e := domain.ApplySegmentTransition(domain.SegmentStatus(s.Status), domain.SegmentPending); e != nil {
 			return e
 		}
 		jobID = s.JobID
+		globalPosition = s.GlobalPosition
 		ts := time.Now().UTC().Format(time.RFC3339Nano)
 		if e := tx.Model(&database.Segment{}).Where("id = ?", segmentID).Updates(map[string]any{
 			"model_text": modelText, "input_hash": inputHash, "status": "pending",
@@ -167,8 +184,21 @@ func (j *Jobs) RegenerateSegment(segmentID, modelText, inputHash string) (string
 	if err != nil {
 		return "", err
 	}
+	if err := j.DB.RefreshJobAggregates(jobID); err != nil {
+		return jobID, err
+	}
+	detail, err := j.DB.GetJob(jobID)
+	if err != nil {
+		return jobID, err
+	}
+	optionsJSON, err := encodeOptions(detail.Options)
+	if err != nil {
+		return jobID, err
+	}
 	if err := j.Queue.EnqueueSegment(segmentID, jobID, queue.SegmentPayload{
-		SegmentID: segmentID, JobID: jobID, ModelText: modelText, InputHash: inputHash,
+		SegmentID: segmentID, JobID: jobID, GlobalPosition: globalPosition,
+		ModelText: modelText, InputHash: inputHash, WorkDir: detail.WorkDir,
+		OptionsJSON: string(optionsJSON),
 	}); err != nil {
 		return jobID, err
 	}
@@ -177,7 +207,7 @@ func (j *Jobs) RegenerateSegment(segmentID, modelText, inputHash string) (string
 
 // AcceptSegment marks a segment accepted. The caller is responsible
 // for enqueueing the assemble task afterwards.
-func (j *Jobs) AcceptSegment(segmentID string) (string, error) {
+func (j *Controller) AcceptSegment(segmentID string) (string, error) {
 	var jobID string
 	err := j.DB.Transaction(func(tx *gorm.DB) error {
 		var s database.Segment
@@ -190,7 +220,7 @@ func (j *Jobs) AcceptSegment(segmentID string) (string, error) {
 		if s.AudioPath == nil || *s.AudioPath == "" {
 			return fmt.Errorf("%w: 当前片段没有可接受的音频", database.ErrConflict)
 		}
-		if e := lifecycle.ApplySegmentTransition(lifecycle.SegmentStatus(s.Status), lifecycle.SegmentAccepted); e != nil {
+		if e := domain.ApplySegmentTransition(domain.SegmentStatus(s.Status), domain.SegmentAccepted); e != nil {
 			return e
 		}
 		jobID = s.JobID
@@ -209,11 +239,14 @@ func (j *Jobs) AcceptSegment(segmentID string) (string, error) {
 			"updated_at":  ts,
 		}).Error
 	})
+	if err == nil {
+		err = j.DB.RefreshJobAggregates(jobID)
+	}
 	return jobID, err
 }
 
 // ReopenSegment reverses an accepted segment back to needs_review.
-func (j *Jobs) ReopenSegment(segmentID string) (string, error) {
+func (j *Controller) ReopenSegment(segmentID string) (string, error) {
 	var jobID string
 	err := j.DB.Transaction(func(tx *gorm.DB) error {
 		var s database.Segment
@@ -223,10 +256,10 @@ func (j *Jobs) ReopenSegment(segmentID string) (string, error) {
 			}
 			return e
 		}
-		if s.Status != string(lifecycle.SegmentAccepted) {
+		if s.Status != string(domain.SegmentAccepted) {
 			return fmt.Errorf("%w: 只有已人工接受的片段可以撤销", database.ErrConflict)
 		}
-		if e := lifecycle.ApplySegmentTransition(lifecycle.SegmentAccepted, lifecycle.SegmentNeedsReview); e != nil {
+		if e := domain.ApplySegmentTransition(domain.SegmentAccepted, domain.SegmentNeedsReview); e != nil {
 			return e
 		}
 		jobID = s.JobID
@@ -245,30 +278,194 @@ func (j *Jobs) ReopenSegment(segmentID string) (string, error) {
 		}
 		return tx.Where("job_id = ?", jobID).Delete(&database.Output{}).Error
 	})
+	if err == nil {
+		err = j.DB.RefreshJobAggregates(jobID)
+	}
 	return jobID, err
 }
 
 // RecoverInterrupted re-queues every claim that was orphaned by a
-// crash. Called once on controller startup before drivers start
+// crash. Called once on controller startup before workers start
 // polling.
-func (j *Jobs) RecoverInterrupted() (int, error) {
+func (j *Controller) RecoverInterrupted() (int, error) {
 	return j.Queue.ReclaimExpiredTasks()
+}
+
+// SettlePendingControls reconciles transitional control states after startup
+// recovery or lease reclamation. This prevents a crashed worker from leaving a
+// job permanently stuck in pausing/cancelling.
+func (j *Controller) SettlePendingControls() error {
+	var rows []database.Job
+	if err := j.DB.Select("id").Where("status IN ?", []string{
+		string(domain.JobPausing), string(domain.JobCancelling),
+	}).Find(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if err := j.SettleControl(row.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// MarkRunning records the first active pipeline step. It is idempotent and
+// deliberately leaves pause/cancel states untouched when a task was already
+// in flight as the user issued the command.
+func (j *Controller) MarkRunning(jobID string) error {
+	return j.DB.Transaction(func(tx *gorm.DB) error {
+		var row database.Job
+		if err := tx.Select("id", "status").First(&row, "id = ?", jobID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return database.ErrNotFound
+			}
+			return err
+		}
+		if domain.JobStatus(row.Status) != domain.JobQueued {
+			return nil
+		}
+		if err := domain.ApplyJobTransition(domain.JobQueued, domain.JobRunning); err != nil {
+			return err
+		}
+		ts := time.Now().UTC().Format(time.RFC3339Nano)
+		return tx.Model(&database.Job{}).Where("id = ? AND status = ?", jobID, string(domain.JobQueued)).
+			Updates(map[string]any{"status": string(domain.JobRunning), "started_at": ts, "updated_at": ts}).Error
+	})
+}
+
+// SettleControl finalises pausing/cancelling after the last in-flight task has
+// returned. Ready tasks are retained for resume and cancelled for cancel by
+// RequestAction; no worker may claim new work in either transitional state.
+func (j *Controller) SettleControl(jobID string) error {
+	var claimed int64
+	if err := j.DB.Model(&database.Task{}).
+		Where("job_id = ? AND status = ?", jobID, database.TaskStatusClaimed).
+		Count(&claimed).Error; err != nil {
+		return err
+	}
+	if claimed > 0 {
+		return nil
+	}
+	var row database.Job
+	if err := j.DB.Select("id", "status").First(&row, "id = ?", jobID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return database.ErrNotFound
+		}
+		return err
+	}
+	switch domain.JobStatus(row.Status) {
+	case domain.JobPausing:
+		return j.SetJobStatus(jobID, string(domain.JobPaused), nil)
+	case domain.JobCancelling:
+		if err := j.Queue.CancelJobTasks(jobID); err != nil {
+			return err
+		}
+		return j.SetJobStatus(jobID, string(domain.JobCancelled), nil)
+	default:
+		return nil
+	}
+}
+
+// TaskFailed records the durable terminal state after the retry budget is
+// exhausted. Queue failure and domain failure are updated together by the
+// worker so the UI cannot remain stuck on "processing".
+func (j *Controller) TaskFailed(jobID, segmentID, reason string) error {
+	if segmentID != "" {
+		if err := j.DB.PatchSegment(segmentID, database.SegmentPatch{
+			Status: string(domain.SegmentFailed), Error: &reason,
+		}); err != nil {
+			return err
+		}
+	}
+	return j.SetJobStatus(jobID, string(domain.JobFailed), &reason)
+}
+
+// SynthesisCompleted advances one segment to ASR validation, or directly
+// toward assembly when validation is disabled/fast. The downstream task
+// depends on the current task so it cannot be claimed before CompleteTask.
+func (j *Controller) SynthesisCompleted(jobID, segmentID, taskID, quality, language string) error {
+	if j.Config.ASREnabled && quality != "fast" {
+		if language == "" || language == "auto" {
+			var job database.Job
+			if err := j.DB.Select("language").First(&job, "id = ?", jobID).Error; err != nil {
+				return err
+			}
+			language = job.Language
+			if language == "" {
+				language = "auto"
+			}
+		}
+		return j.Queue.EnqueueValidation(segmentID, jobID, database.TaskKindValidateSmall, taskID, language)
+	}
+	return j.maybeEnqueueAssembly(jobID, taskID)
+}
+
+// ValidationCompleted implements the small -> medium escalation and enqueues
+// final assembly only after every other pipeline task has drained.
+func (j *Controller) ValidationCompleted(jobID, segmentID, taskID, modelName, language string, passed bool) error {
+	if !passed && modelName == "small" {
+		return j.Queue.EnqueueValidation(segmentID, jobID, database.TaskKindValidateMed, taskID, language)
+	}
+	if !passed {
+		message := "ASR 复核未通过，需要人工处理"
+		if err := j.DB.PatchSegment(segmentID, database.SegmentPatch{
+			Status: string(domain.SegmentNeedsReview), Error: &message,
+		}); err != nil {
+			return err
+		}
+		return j.SetJobStatus(jobID, string(domain.JobFailed), &message)
+	}
+	return j.maybeEnqueueAssembly(jobID, taskID)
+}
+
+func (j *Controller) maybeEnqueueAssembly(jobID, currentTaskID string) error {
+	var incomplete int64
+	if err := j.DB.Model(&database.Segment{}).
+		Where("job_id = ? AND status NOT IN ?", jobID, []string{string(domain.SegmentCompleted), string(domain.SegmentAccepted)}).
+		Count(&incomplete).Error; err != nil {
+		return err
+	}
+	if incomplete > 0 {
+		return nil
+	}
+	var active int64
+	if err := j.DB.Model(&database.Task{}).
+		Where("job_id = ? AND id <> ? AND kind IN ? AND status IN ?", jobID, currentTaskID,
+			[]string{database.TaskKindGenerate, database.TaskKindValidateSmall, database.TaskKindValidateMed},
+			[]string{database.TaskStatusReady, database.TaskStatusClaimed}).
+		Count(&active).Error; err != nil {
+		return err
+	}
+	if active > 0 {
+		return nil
+	}
+	var assembling int64
+	if err := j.DB.Model(&database.Task{}).
+		Where("job_id = ? AND kind = ? AND status IN ?", jobID, database.TaskKindAssemble,
+			[]string{database.TaskStatusReady, database.TaskStatusClaimed}).
+		Count(&assembling).Error; err != nil {
+		return err
+	}
+	if assembling > 0 {
+		return nil
+	}
+	return j.Queue.EnqueueAssemble(jobID, currentTaskID)
 }
 
 // SetJobStatus is the assembler-side job state transition. The
 // controller's FSM guards the move and rejects illegal transitions
 // with a 409.
-func (j *Jobs) SetJobStatus(jobID, status string, errorPtr *string) error {
-	target := lifecycle.JobStatus(status)
+func (j *Controller) SetJobStatus(jobID, status string, errorPtr *string) error {
+	target := domain.JobStatus(status)
 	return j.DB.Transaction(func(tx *gorm.DB) error {
-		var state string
-		if e := tx.Model(&database.Job{}).Select("status").Where("id = ?", jobID).Scan(&state).Error; e != nil {
+		var row database.Job
+		if e := tx.Select("id", "status").First(&row, "id = ?", jobID).Error; e != nil {
 			if errors.Is(e, gorm.ErrRecordNotFound) {
 				return database.ErrNotFound
 			}
 			return e
 		}
-		if e := lifecycle.ApplyJobTransition(lifecycle.JobStatus(state), target); e != nil {
+		if e := domain.ApplyJobTransition(domain.JobStatus(row.Status), target); e != nil {
 			return e
 		}
 		ts := time.Now().UTC().Format(time.RFC3339Nano)
@@ -277,7 +474,7 @@ func (j *Jobs) SetJobStatus(jobID, status string, errorPtr *string) error {
 			"error":      errorPtr,
 			"updated_at": ts,
 		}
-		if target == lifecycle.JobCompleted || target == lifecycle.JobFailed || target == lifecycle.JobCancelled {
+		if target == domain.JobCompleted || target == domain.JobFailed || target == domain.JobCancelled {
 			updates["finished_at"] = ts
 		}
 		if e := tx.Model(&database.Job{}).Where("id = ?", jobID).Updates(updates).Error; e != nil {
@@ -291,7 +488,7 @@ func (j *Jobs) SetJobStatus(jobID, status string, errorPtr *string) error {
 // encodeOptions renders the model options as a JSON byte slice.
 // Kept as a small helper so callers can use the same encoding
 // everywhere.
-func encodeOptions(o model.GenerationOptions) ([]byte, error) {
+func encodeOptions(o domain.GenerationOptions) ([]byte, error) {
 	return encodeJSON(o)
 }
 

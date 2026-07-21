@@ -135,16 +135,6 @@ CREATE INDEX IF NOT EXISTS idx_tasks_lease  ON tasks(lease_until) WHERE status =
 CREATE INDEX IF NOT EXISTS idx_tasks_job    ON tasks(job_id, kind);
 CREATE INDEX IF NOT EXISTS idx_tasks_subject ON tasks(subject_id, kind);
 
--- Driver registry: replaces worker-heartbeat.json file-based health.
-CREATE TABLE IF NOT EXISTS drivers (
-  id            TEXT PRIMARY KEY,
-  kinds         TEXT NOT NULL,            -- JSON array of subscribed kinds
-  version       TEXT,
-  device        TEXT,
-  last_seen_at  TEXT NOT NULL,
-  metadata_json TEXT
-);
-
 -- Bookshelf: persists uploaded books so the user can upload once and reuse across jobs.
 CREATE TABLE IF NOT EXISTS books (
   id                TEXT PRIMARY KEY,
@@ -163,6 +153,39 @@ CREATE TABLE IF NOT EXISTS books (
   updated_at        TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_books_created ON books(created_at);
+
+CREATE TABLE IF NOT EXISTS model_profiles (
+  id                TEXT PRIMARY KEY,
+  name              TEXT NOT NULL,
+  kind              TEXT NOT NULL,
+  role              TEXT NOT NULL,
+  provider          TEXT NOT NULL,
+  model             TEXT NOT NULL,
+  api_url           TEXT NOT NULL DEFAULT '',
+  api_key           TEXT NOT NULL DEFAULT '',
+  fallback_local    INTEGER NOT NULL DEFAULT 0,
+  local_model       TEXT NOT NULL DEFAULT '',
+  local_url         TEXT NOT NULL DEFAULT '',
+  request_template  TEXT NOT NULL DEFAULT '',
+  response_path     TEXT NOT NULL DEFAULT '',
+  extra_headers     TEXT NOT NULL DEFAULT '',
+  active            INTEGER NOT NULL DEFAULT 0,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_model_profiles_active ON model_profiles(kind, role, active);
+
+CREATE TABLE IF NOT EXISTS model_catalog_state (
+  id          INTEGER PRIMARY KEY,
+  migrated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS runtime_config (
+  id           INTEGER PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  migrated_at  TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
 
 -- Schema version tracking; Controller bumps this on every DDL change.
 CREATE TABLE IF NOT EXISTS schema_migrations (

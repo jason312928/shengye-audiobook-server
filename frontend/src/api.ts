@@ -20,6 +20,7 @@ export interface RuntimeField {
   minimum: number | null;
   maximum: number | null;
   hint: string | null;
+  overridden_by_env: boolean;
 }
 
 export interface RuntimeSettings {
@@ -27,6 +28,31 @@ export interface RuntimeSettings {
   config_path: string;
   groups: string[];
 }
+
+export type ModelKind = "tts" | "asr";
+export type ModelProvider = "local" | "dashscope" | "openai" | "generic";
+
+export interface ModelProfile {
+  id: string;
+  name: string;
+  kind: ModelKind;
+  role: "preset" | "clone" | "design" | "small" | "medium";
+  provider: ModelProvider;
+  model: string;
+  api_url: string;
+  api_key: string;
+  fallback_local: boolean;
+  local_model: string;
+  local_url: string;
+  request_template: string;
+  response_path: string;
+  extra_headers: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ModelProfileInput = Omit<ModelProfile, "id" | "active" | "created_at" | "updated_at">;
 
 export const api = {
   jobs: () => request<JobSummary[]>("/api/jobs"),
@@ -60,6 +86,15 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ values }),
     }),
+  modelProfiles: () => request<{ items: ModelProfile[]; restart_required: boolean }>("/api/models"),
+  createModelProfile: (profile: ModelProfileInput) => request<ModelProfile>("/api/models", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(profile),
+  }),
+  updateModelProfile: (id: string, profile: ModelProfileInput) => request<ModelProfile>(`/api/models/${id}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(profile),
+  }),
+  deleteModelProfile: (id: string) => request<void>(`/api/models/${id}`, { method: "DELETE" }),
+  applyModelProfile: (id: string) => request<{ restart_required: boolean }>(`/api/models/${id}/apply`, { method: "POST" }),
   // Bookshelf
   bookshelf: () => request<BookshelfBook[]>("/api/bookshelf"),
   bookshelfBook: (id: string) => request<BookshelfBookDetail>(`/api/bookshelf/${id}`),

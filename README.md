@@ -55,8 +55,8 @@ TXT / EPUB → 解析清洗 → Qwen3-TTS → faster-whisper 校验 → FFmpeg �
 | 🛰️ | **TTS 双模** | `online`（DashScope / OpenAI / **generic 第三方 API**）、`local`（Qwen3-TTS）、`auto` 回落 |
 | 🧠 | **ASR 同等化** | `online`（generic HTTP 模板 = 任意第三方 ASR）、`local`（faster-whisper）、`auto` 回落 |
 | 🔌 | **通用 HTTP 模板** | JSON 请求体占位符 + JSONPath 响应抽取，接入任意第三方 API 无需改代码 |
-| 🧠 | **分级校验** | 标准模式抽样 ASR，高质量全量；Small 初检 → Medium 复检 |
-| 🔁 | **自动重试** | 最多 3 次，每次切换种子，单段失败不阻塞整书 |
+| 🧠 | **分级校验** | `fast` 跳过 ASR；其余质量执行 Small 初检，未通过时自动升级 Medium 复检 |
+| 🔁 | **自动重试** | 按 `task.max_retries` 严格限制，耗尽后片段和任务状态同步失败 |
 | 🧬 | **指纹缓存** | SHA-256 哈希，参数变化自动失效 |
 | 💾 | **断点恢复** | 崩溃重启后从未完成检查点继续 |
 | 🎚️ | **专业音频** | FLAC 中间格式，EBU R128 双遍响度，一次 AAC 编码 |
@@ -80,6 +80,58 @@ TXT / EPUB → 解析清洗 → Qwen3-TTS → faster-whisper 校验 → FFmpeg �
 | **Assembler** | Controller 内 goroutine | FFmpeg 拼接、响度、编码 |
 
 > 旧 Driver 协议（`/api/internal/*`、`claim`/`heartbeat`）已删除。详见 [WORKER_CONTRACT.md](WORKER_CONTRACT.md)。
+
+### Go 内部分层
+
+```text
+main（唯一装配根）
+  ├─ api          HTTP 参数、响应与健康检查
+  ├─ controller   书籍导入与任务编排的统一应用入口
+  ├─ domain       领域数据与 Job / Segment 状态机
+  ├─ queue        SQLite 任务领取、依赖、重试预算与租约
+  ├─ tts/asr/assembler  只实现各阶段处理
+  ├─ taskruntime  三类 Worker 共用的轮询、停止与租约续期
+  ├─ gateway      第三方 TTS / ASR 共用的 JSON HTTP 网关
+  ├─ media        共用 FFprobe 基础能力
+  └─ database     持久化与面向用例的查询投影
+```
+
+`main` 只创建一套 `DB / Queue / Controller`，HTTP 与后台 Worker
+共享这些实例。任务状态转换只由 `controller + domain` 定义；数据库层
+会再次校验片段状态转换，避免 Worker 绕过状态机。
+
+流水线任务通过 `depends_on` 构成
+`generate → validate_small → validate_medium（仅初检失败）→ assemble`。
+长时间 TTS/ASR/FFmpeg 操作会续租，进程崩溃遗留的过期租约由 Controller
+定期回收。`task.max_retries` 表示首次尝试之外允许的重试次数；预算耗尽后
+任务、片段和整书状态会一起落为失败，不会停留在“处理中”。
+
+Go Controller 不依赖 CGO：SQLite 使用 `glebarez/sqlite`（底层
+`modernc.org/sqlite`，纯 Go），Linux 与 Windows 构建均显式使用
+`CGO_ENABLED=0`。TTS/ASR 模型及其原生依赖全部留在独立 Python 推理服务中。
+
+### 本地推理服务的两种托管方式
+
+Go Controller 启动时根据 `inference.manage_locally`（默认 `true`）决定
+本地 Python 模型服务的生命周期归属：
+
+| 模式 | 触发条件 | 谁拉起 Python 服务 | 退出 / 崩溃行为 |
+|------|----------|--------------------|-----------------|
+| **进程内托管（默认）** | `inference.manage_locally: true` 或省略 | Go Controller 启动时自己拉起 `python -m audiobook_inference tts\|asr` | 崩溃时自动指数退避重启；Controller 退出时 SIGTERM 子进程 |
+| **外部托管** | `inference.manage_locally: false`（生产环境 `ops/supervisor/audiobook.conf.in` 已设） | supervisord / systemd / k8s 负责 | Controller 只通过 `tts.local_url` / `asr.local_url` 调用，不再拉子进程 |
+
+进程内托管模式下，启动日志会从 Controller 内部输出：
+
+```
+正在启动 TTS 模型服务（Qwen3-TTS）           command=python3 args=[-m audiobook_inference tts]  health_url=http://127.0.0.1:8791/health
+正在启动 ASR 模型服务（faster-whisper）        ...
+本地推理服务已就绪                              kind=tts  url=http://127.0.0.1:8791/health
+本地推理服务已就绪                              kind=asr  url=http://127.0.0.1:8792/health
+```
+
+`/api/health` 也会在 `inference` 组件下报告每个 Python 服务的
+`state / pid / uptime / restarts / last_error`。外部托管模式仍会实际请求
+配置地址的 `/health`；“由 supervisor 管理”不等于自动判定服务健康。
 
 ### 环境基线
 
@@ -145,58 +197,12 @@ sudo chown -R app:app /data/models
 
 ## ⚙️ 配置
 
-所有字段均可通过 `AUDIOBOOK_<SECTION>_<KEY>` 环境变量覆盖，详见 `config.yaml.example`。
+配置分成两层：
 
-<details>
-<summary><strong>📋 常用配置项</strong></summary>
+- `config.yaml` 仅用于启动前定位 SQLite、设置监听地址和静态文件目录；也可完全改用 `AUDIOBOOK_SERVER_*` 环境变量。
+- 模型、Provider、API Key、Fallback、任务参数和推理运行参数均保存在现有 SQLite 数据库，通过“模型”和“设置”页面管理。
 
-### `server`
-
-| 键 | 说明 | 默认值 |
-|----|------|--------|
-| `host` / `port` | 监听地址 | `0.0.0.0:8787` |
-| `data_dir` | 数据根目录 | `/data/audiobook` |
-| `database_url` | SQLite 路径 | `sqlite:////data/audiobook/db/audiobook.sqlite3` |
-| `static_dir` | 前端 dist | `frontend/dist` |
-| `model_cache` | 模型缓存 | `/data/models` |
-
-### `task`
-
-| 键 | 说明 | 默认值 |
-|----|------|--------|
-| `default_quality` | `fast` / `standard` / `high` | `standard` |
-| `max_retries` | 单段重试次数 | `2` |
-| `aac_bitrate` | 输出码率 | `96k` |
-| `loudness_lufs` | 目标响度 | `-18` |
-| `true_peak_db` | 峰值上限 | `-2.0` |
-
-### `tts`
-
-| 键 | 说明 | 默认值 |
-|----|------|--------|
-| `backend` | `online` / `local` / `auto` | `local` |
-| `online_backend` | `dashscope` / `openai` / `generic` | `dashscope` |
-| `api_url` / `api_key` / `api_model` | 在线 TTS 配置 | — |
-| `api_request_template` / `api_response_path` / `api_extra_headers` | `generic` 模板字段，第三方 API 入口 | — |
-| `local_url` | 本地 Python TTS 服务 | `http://127.0.0.1:8791` |
-| `worker_count` | TTS 并发数 | `2` |
-
-### `asr`
-
-| 键 | 说明 | 默认值 |
-|----|------|--------|
-| `enabled` | 是否启用 ASR 复核 | `true` |
-| `backend` | `online` / `local` / `auto`（与 `tts.backend` 完全对齐） | `local` |
-| `online_backend` | 当前仅 `generic`（第三方 API 入口） | `generic` |
-| `api_url` / `api_key` / `api_model` | 在线 ASR 配置 | — |
-| `api_request_template` / `api_response_path` / `api_extra_headers` | `generic` 模板字段 | — |
-| `local_url` | 本地 Python ASR 服务 | `http://127.0.0.1:8792` |
-| `accept_similarity` | 相似度阈值 | `0.78` |
-| `worker_count` | ASR 并发数 | `1` |
-
-> TTS 与 ASR 共享 `local / online / auto` 语义。`online` 模式在两侧均内置 `generic` provider，详见下方 [通用 HTTP 模板 / 第三方 API](#third-party-api)。
-
-</details>
+旧版 `tts` / `asr` / `task` / `inference` YAML 与环境变量会在首次启动时一次性迁移。迁移完成后，Controller 不再回写 `config.yaml`，后续启动以数据库为准。
 
 ### 🪶 关闭 Whisper
 
@@ -227,48 +233,27 @@ TTS 与 ASR 共享同一套**通用 HTTP 模板**机制：填写 `api_url` / `ap
 
 ### TTS generic 示例（对接 OpenAI 兼容 TTS）
 
-```yaml
-tts:
-  backend: online
-  online_backend: generic
-  api_url: https://api.example.com
-  api_key: sk-xxxxxxxx
-  api_model: my-tts-model
-  api_request_template: |
-    {
-      "model": "${api_model}",
-      "input": "${text}",
-      "voice": "${speaker}",
-      "response_format": "wav"
-    }
-  api_response_path: "$.audio_b64"          # base64 字符串字段
-  # api_response_path: "$.audio_url"        # 或远程音频 URL
-  api_extra_headers: "X-Trace-Id: audiobook" # 额外请求头
-```
+在“模型 → 添加模型”中选择 `TTS` 与 `通用 HTTP`，填写 API 地址、模型 ID、请求模板和响应 JSONPath。
 
 可用占位符：`${text}` `${speaker}` `${voice_mode}` `${language}` `${seed}` `${temperature}` `${top_p}` `${top_k}` `${repetition_penalty}` `${api_key}` `${api_model}`。
 
-### ASR generic 示例（对接 OpenAI Whisper / Azure / Groq）
+### ASR OpenAI 示例
 
-```yaml
-asr:
-  backend: online
-  online_backend: generic
-  api_url: https://api.openai.com/v1/audio/transcriptions
-  api_key: sk-xxxxxxxx
-  api_model: whisper-1
-  api_request_template: |
-    {
-      "model": "${api_model}",
-      "file": {"filename": "audio.wav", "data": "${audio_b64}"},
-      "language": "${language}"
-    }
-  api_response_path: "$.text"
-```
+在“模型 → 添加模型”中选择 `ASR` 与 `OpenAI 兼容`，模型填写 `gpt-4o-transcribe`。
+
+内置 OpenAI provider 使用 multipart 文件上传协议；`api_url` 也可填写兼容服务的 `/v1` 基址。
+
+### ASR DashScope 示例
+
+在“模型 → 添加模型”中选择 `ASR` 与 `DashScope`，模型填写 `qwen3-asr-flash`。
+
+内置 DashScope provider 使用 Qwen3-ASR-Flash 同步接口和 Base64 data URL。其他 JSON HTTP 服务仍可使用 generic：
+
+其他 JSON HTTP 服务选择 `通用 HTTP`，请求模板仍支持下列占位符。
 
 可用占位符：`${audio_b64}` `${audio_size}` `${language}` `${model}` `${api_key}` `${api_model}`。
 
-> `api_key` 字段会明文写入 `config.yaml`；如需更高保密性，可在前端留空并通过 `AUDIOBOOK_TTS_API_KEY` / `AUDIOBOOK_ASR_API_KEY` 环境变量注入。详见 `internal/httptpl` 包。
+> 模型连接保存在 SQLite 的 `model_profiles` 表。API Key 留空时仍可通过 `AUDIOBOOK_TTS_API_KEY` / `AUDIOBOOK_ASR_API_KEY` 注入；通用第三方接口由 `internal/gateway` 统一处理。
 
 ***
 

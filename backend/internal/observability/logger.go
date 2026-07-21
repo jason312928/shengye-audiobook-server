@@ -32,6 +32,9 @@ func newLogger(cfg Config) (*Logger, error) {
 	var encoder zapcore.Encoder
 	switch strings.ToLower(cfg.LogFormat) {
 	case "console", "text":
+		encCfg.EncodeLevel = zapcore.CapitalColorLevelEncoder
+		encCfg.EncodeTime = zapcore.TimeEncoderOfLayout("15:04:05")
+		encCfg.EncodeDuration = zapcore.StringDurationEncoder
 		encoder = zapcore.NewConsoleEncoder(encCfg)
 	case "json", "":
 		encoder = zapcore.NewJSONEncoder(encCfg)

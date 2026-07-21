@@ -15,7 +15,7 @@ import (
 // type changed from *gin.Engine-wired standalone function to a
 // method on API.
 func (a *API) static(r *gin.Engine) {
-	root := a.Cfg.StaticDir
+	root := a.App.Config.StaticDir
 	if st, e := os.Stat(root); e != nil || !st.IsDir() {
 		return
 	}

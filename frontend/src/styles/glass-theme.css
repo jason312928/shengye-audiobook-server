@@ -1,0 +1,425 @@
+/*
+ * Unified Liquid Glass material.
+ * This final layer intentionally wins over DaisyUI utilities so every action
+ * uses one geometry, one light model, and one restrained motion curve.
+ */
+:root {
+  --control-bg: rgba(255, 255, 255, .42);
+  --control-bg-primary: rgba(86, 101, 132, .13);
+  --control-border: rgba(255, 255, 255, .76);
+  --control-border-muted: rgba(113, 129, 160, .2);
+  --control-highlight: rgba(255, 255, 255, .9);
+  --control-shadow: 0 7px 20px rgba(48, 60, 87, .09), inset 0 1px var(--control-highlight), inset 0 -1px rgba(69, 84, 117, .06);
+  --control-shadow-hover: 0 9px 23px rgba(48, 60, 87, .11), inset 0 1px rgba(255, 255, 255, .96), inset 0 -1px rgba(69, 84, 117, .07);
+  --surface-hover: rgba(255, 255, 255, .16);
+}
+
+[data-theme="dark"] {
+  --control-bg: rgba(38, 45, 59, .56);
+  --control-bg-primary: rgba(61, 72, 94, .52);
+  --control-border: rgba(225, 232, 246, .16);
+  --control-border-muted: rgba(196, 207, 229, .12);
+  --control-highlight: rgba(255, 255, 255, .12);
+  --control-shadow: 0 8px 22px rgba(0, 0, 0, .2), inset 0 1px var(--control-highlight), inset 0 -1px rgba(0, 0, 0, .2);
+  --control-shadow-hover: 0 10px 25px rgba(0, 0, 0, .23), inset 0 1px rgba(255, 255, 255, .15), inset 0 -1px rgba(0, 0, 0, .22);
+  --surface-hover: rgba(255, 255, 255, .045);
+}
+
+.btn,
+.primary-button,
+.secondary-button,
+.danger-button,
+.back-button,
+.text-button,
+.review-toolbar button,
+.review-pagination button,
+.undo-banner button,
+.modal-action button {
+  position: relative;
+  min-height: 2.5rem;
+  padding-inline: 1rem;
+  border: 1px solid var(--control-border) !important;
+  border-radius: .8rem !important;
+  color: var(--ink) !important;
+  background: var(--control-bg) !important;
+  box-shadow: var(--control-shadow) !important;
+  backdrop-filter: blur(22px) saturate(1.18) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.18) !important;
+  transition: transform .16s cubic-bezier(.2,.7,.3,1), border-color .16s ease, box-shadow .16s ease, opacity .16s ease !important;
+}
+
+.btn::before,
+.primary-button::before,
+.secondary-button::before,
+.danger-button::before {
+  background: linear-gradient(112deg, rgba(255,255,255,.19), transparent 42%) !important;
+  opacity: .58 !important;
+}
+
+.btn:hover:not(:disabled),
+.primary-button:hover:not(:disabled),
+.secondary-button:hover:not(:disabled),
+.danger-button:hover:not(:disabled),
+.back-button:hover:not(:disabled),
+.text-button:hover:not(:disabled),
+.review-toolbar button:hover:not(:disabled),
+.review-pagination button:hover:not(:disabled),
+.undo-banner button:hover:not(:disabled),
+.modal-action button:hover:not(:disabled) {
+  color: var(--ink) !important;
+  background: var(--control-bg) !important;
+  border-color: color-mix(in srgb, var(--control-border) 88%, var(--ink) 12%) !important;
+  box-shadow: var(--control-shadow-hover) !important;
+  transform: translateY(-.5px) !important;
+}
+
+.btn:active:not(:disabled),
+.primary-button:active:not(:disabled),
+.secondary-button:active:not(:disabled),
+.danger-button:active:not(:disabled),
+.back-button:active:not(:disabled),
+.text-button:active:not(:disabled),
+.review-toolbar button:active:not(:disabled),
+.review-pagination button:active:not(:disabled),
+.undo-banner button:active:not(:disabled),
+.modal-action button:active:not(:disabled) {
+  transform: scale(.985) !important;
+  box-shadow: 0 3px 12px rgba(48,60,87,.08), inset 0 1px var(--control-highlight) !important;
+  opacity: .94;
+}
+
+.btn-primary,
+.primary-button,
+.btn-active,
+.review-toolbar button.active {
+  color: var(--ink) !important;
+  background: var(--control-bg-primary) !important;
+  border-color: color-mix(in srgb, var(--control-border) 72%, var(--accent) 28%) !important;
+  box-shadow: var(--control-shadow) !important;
+}
+
+.btn-primary:hover:not(:disabled),
+.primary-button:hover:not(:disabled),
+.btn-active:hover:not(:disabled),
+.review-toolbar button.active:hover:not(:disabled) {
+  color: var(--ink) !important;
+  background: var(--control-bg-primary) !important;
+  box-shadow: var(--control-shadow-hover) !important;
+}
+
+.btn-error,
+.danger-button,
+.glass-danger {
+  color: #a6384d !important;
+  background: var(--control-bg) !important;
+  border-color: rgba(166, 56, 77, .24) !important;
+  box-shadow: var(--control-shadow) !important;
+}
+
+.btn-error:hover:not(:disabled),
+.danger-button:hover:not(:disabled),
+.glass-danger:hover:not(:disabled) {
+  color: #a6384d !important;
+  background: var(--control-bg) !important;
+  border-color: rgba(166, 56, 77, .34) !important;
+}
+
+[data-theme="dark"] .btn-error,
+[data-theme="dark"] .danger-button,
+[data-theme="dark"] .glass-danger,
+[data-theme="dark"] .btn-error:hover:not(:disabled),
+[data-theme="dark"] .danger-button:hover:not(:disabled),
+[data-theme="dark"] .glass-danger:hover:not(:disabled) {
+  color: #ee9aaa !important;
+  background: var(--control-bg) !important;
+  border-color: rgba(238, 154, 170, .2) !important;
+}
+
+.glass-danger,
+.glass-danger:hover:not(:disabled),
+[data-theme="dark"] .glass-danger,
+[data-theme="dark"] .glass-danger:hover:not(:disabled) {
+  color: var(--muted) !important;
+  background: var(--control-bg) !important;
+  border-color: var(--control-border) !important;
+}
+
+.detail-actions .btn.glass-danger,
+.detail-actions .btn.glass-danger:hover:not(:disabled),
+[data-theme="dark"] .detail-actions .btn.glass-danger,
+[data-theme="dark"] .detail-actions .btn.glass-danger:hover:not(:disabled) {
+  color: var(--muted) !important;
+  background: var(--control-bg) !important;
+  border-color: var(--control-border) !important;
+  box-shadow: var(--control-shadow) !important;
+}
+
+.btn-sm { min-height: 2.25rem !important; padding-inline: .8rem !important; border-radius: .72rem !important; }
+.btn-xs { min-height: 1.85rem !important; padding-inline: .6rem !important; border-radius: .6rem !important; }
+
+/* Size modifiers must keep icon-only controls square. Without these combined
+   selectors, btn-sm/btn-xs overwrite the circle's height and padding. */
+.btn-circle,
+.btn-square {
+  width: 2.6rem !important;
+  min-width: 2.6rem !important;
+  height: 2.6rem !important;
+  min-height: 2.6rem !important;
+  padding: 0 !important;
+}
+.btn-circle.btn-sm,
+.btn-square.btn-sm {
+  width: 2.25rem !important;
+  min-width: 2.25rem !important;
+  height: 2.25rem !important;
+  min-height: 2.25rem !important;
+  padding: 0 !important;
+}
+.btn-circle.btn-xs,
+.btn-square.btn-xs {
+  width: 1.85rem !important;
+  min-width: 1.85rem !important;
+  height: 1.85rem !important;
+  min-height: 1.85rem !important;
+  padding: 0 !important;
+}
+.btn-circle { border-radius: 50% !important; }
+.join .btn { margin-left: 0 !important; border-radius: .65rem !important; }
+.join { gap: .3rem; }
+
+/* Bookshelf card action is intentionally independent from DaisyUI button
+   geometry: it must remain a true circle inside the hover overlay. */
+.bookshelf-delete-button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  min-width: 2rem;
+  height: 2rem;
+  min-height: 2rem;
+  padding: 0;
+  border: 1px solid rgba(166, 56, 77, .2);
+  border-radius: 9999px;
+  color: #a6384d;
+  background: var(--control-bg);
+  box-shadow: var(--control-shadow);
+  backdrop-filter: blur(18px) saturate(1.18);
+  -webkit-backdrop-filter: blur(18px) saturate(1.18);
+  transition: transform .16s cubic-bezier(.2,.7,.3,1), border-color .16s ease, box-shadow .16s ease;
+}
+.bookshelf-delete-button:hover {
+  transform: translateY(-1px) scale(1.04);
+  border-color: rgba(166, 56, 77, .38);
+  box-shadow: var(--control-shadow-hover);
+}
+.bookshelf-delete-button:active { transform: scale(.96); }
+.bookshelf-delete-button:focus-visible {
+  outline: 3px solid color-mix(in srgb, #a6384d 22%, transparent);
+  outline-offset: 2px;
+}
+.bookshelf-delete-button svg { pointer-events: none; }
+[data-theme="dark"] .bookshelf-delete-button { color: #ee9aaa; }
+
+.back-button,
+.text-button {
+  align-self: flex-start;
+  width: auto !important;
+  min-height: 2.25rem !important;
+  padding-inline: .78rem !important;
+  color: var(--muted) !important;
+}
+
+.back-button:hover,
+.text-button:hover { color: var(--ink) !important; }
+
+.bookshelf-hero .bookshelf-upload.btn {
+  width: auto !important;
+  min-width: 0 !important;
+  height: 2.75rem !important;
+  min-height: 2.75rem !important;
+  margin-top: 1.5rem;
+  padding-inline: 1.15rem !important;
+  flex-direction: row;
+  gap: .5rem;
+  border-radius: .85rem !important;
+  color: var(--ink) !important;
+  background: var(--control-bg-primary) !important;
+  box-shadow: var(--control-shadow) !important;
+}
+
+.bookshelf-hero .bookshelf-upload::before { opacity: .48 !important; background: linear-gradient(112deg, rgba(255,255,255,.2), transparent 45%) !important; }
+.bookshelf-hero .bookshelf-upload span { font-size: .82rem; }
+.bookshelf-hero .bookshelf-upload:hover:not(:disabled) { transform: translateY(-.5px) !important; box-shadow: var(--control-shadow-hover) !important; }
+
+.theme-toggle,
+.icon-button {
+  background: var(--control-bg) !important;
+  border-color: var(--control-border) !important;
+  box-shadow: var(--control-shadow) !important;
+}
+
+.theme-toggle:hover,
+.icon-button:hover {
+  color: var(--ink) !important;
+  background: var(--control-bg) !important;
+  transform: translateY(-.5px) !important;
+  box-shadow: var(--control-shadow-hover) !important;
+}
+
+.nav-item:hover {
+  color: var(--ink);
+  background: var(--surface-hover) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.nav-item.active,
+[data-theme="dark"] .nav-item.active {
+  color: var(--ink);
+  background: var(--control-bg) !important;
+  border-color: var(--control-border) !important;
+  box-shadow: var(--control-shadow) !important;
+}
+
+.task-row:hover,
+.list-row:hover,
+.output-row:hover,
+.chapter-row:hover,
+.voice-row:hover,
+.book-editor-grid .cursor-pointer:hover {
+  background: var(--surface-hover) !important;
+  border-color: var(--control-border-muted) !important;
+  transform: none !important;
+}
+
+.alert {
+  background: rgba(255,255,255,.25) !important;
+  border-color: var(--control-border-muted) !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.42) !important;
+  backdrop-filter: blur(20px) saturate(1.12);
+}
+
+.alert-error {
+  color: #a6384d !important;
+  background: rgba(255,255,255,.23) !important;
+  border-color: rgba(166,56,77,.22) !important;
+}
+
+[data-theme="dark"] .alert,
+[data-theme="dark"] .alert-error,
+[data-theme="dark"] .alert-warning,
+[data-theme="dark"] .alert-soft {
+  background: rgba(29,35,47,.62) !important;
+  border-color: rgba(218,226,242,.12) !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.07) !important;
+}
+
+[data-theme="dark"] .alert-error { color: #ee9aaa !important; border-color: rgba(238,154,170,.18) !important; }
+[data-theme="dark"] .alert-warning { color: #d8c28f !important; border-color: rgba(216,194,143,.18) !important; }
+
+[data-theme="dark"] .card,
+[data-theme="dark"] .list,
+[data-theme="dark"] .modal-box,
+[data-theme="dark"] .progress-hero,
+[data-theme="dark"] .task-table,
+[data-theme="dark"] .management-list,
+[data-theme="dark"] .settings-list {
+  background: rgba(17,22,32,.68) !important;
+  border-color: rgba(218,226,242,.11) !important;
+  box-shadow: 0 18px 48px rgba(0,0,0,.18), inset 0 1px rgba(255,255,255,.05) !important;
+}
+
+[data-theme="dark"] .bg-base-100 { background: rgba(17,22,32,.68) !important; }
+[data-theme="dark"] .bg-base-200 { background: rgba(255,255,255,.035) !important; }
+[data-theme="dark"] .input,
+[data-theme="dark"] .textarea,
+[data-theme="dark"] .select,
+[data-theme="dark"] textarea,
+[data-theme="dark"] input { color: var(--ink); }
+
+[data-theme="dark"] .book-editor-grid textarea,
+[data-theme="dark"] .book-editor-grid input[type="text"],
+[data-theme="dark"] .book-editor-grid input:not([type]) {
+  background: transparent !important;
+}
+
+.book-editor-toolbar .breadcrumbs a {
+  color: var(--muted);
+  cursor: pointer;
+  transition: color .16s ease;
+}
+
+.book-editor-toolbar .breadcrumbs a:hover { color: var(--ink); }
+
+/* Dynamic ambient canvas: light and dark are cross-faded, never swapped abruptly. */
+:root {
+  --ambient-base: #f3f6fb;
+  --field-bg: rgba(255,255,255,.38);
+  --field-border: rgba(255,255,255,.7);
+  --field-shadow: inset 0 1px rgba(255,255,255,.78), 0 5px 16px rgba(48,64,96,.06);
+  --field-focus: rgba(79,105,164,.4);
+  --panel-bg: rgba(255,255,255,.25);
+  --panel-border: rgba(255,255,255,.6);
+}
+
+[data-theme="dark"] {
+  --ambient-base: #0d1320;
+  --field-bg: rgba(23,29,41,.58);
+  --field-border: rgba(220,229,247,.14);
+  --field-shadow: inset 0 1px rgba(255,255,255,.08), 0 7px 20px rgba(0,0,0,.14);
+  --field-focus: rgba(143,164,215,.42);
+  --panel-bg: rgba(15,21,32,.5);
+  --panel-border: rgba(220,229,247,.1);
+}
+
+.glass-ambient { background: var(--color-base-200); }
+
+/* One field material for text, textarea, select and numeric controls. */
+.input,
+.textarea,
+.select,
+.glass-field {
+  min-height: 2.55rem !important;
+  height: 2.55rem;
+  padding-inline: .85rem !important;
+  color: var(--ink) !important;
+  background-color: var(--field-bg) !important;
+  border: 1px solid var(--field-border) !important;
+  border-radius: .78rem !important;
+  box-shadow: var(--field-shadow) !important;
+  backdrop-filter: blur(20px) saturate(1.12);
+  -webkit-backdrop-filter: blur(20px) saturate(1.12);
+  outline: none !important;
+}
+
+.textarea,
+textarea.glass-field {
+  height: auto;
+  min-height: 6.5rem !important;
+  padding-block: .72rem !important;
+  line-height: 1.55;
+}
+
+.input:hover,
+.textarea:hover,
+.select:hover,
+.glass-field:hover {
+  border-color: color-mix(in srgb, var(--field-border) 78%, var(--ink) 22%) !important;
+  background-color: var(--field-bg) !important;
+}
+
+.input:focus,
+.input:focus-within,
+.textarea:focus,
+.select:focus,
+.glass-field:focus {
+  border-color: var(--field-focus) !important;
+  background-color: var(--field-bg) !important;
+  box-shadow: var(--field-shadow), 0 0 0 3px color-mix(in srgb, var(--field-focus) 24%, transparent) !important;
+}
+
+.input::placeholder,
+.textarea::placeholder { color: var(--muted); opacity: .66; }
+
+.label { min-height: 1.75rem; padding: 0 .15rem .35rem; }
+.label-text { color: var(--muted) !important; font-weight: 540; }

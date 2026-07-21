@@ -29,12 +29,10 @@ var dashScopeVoiceAliases = map[string]string{
 // OnlineDispatcher calls a remote TTS HTTP API. The provider is
 // selected by config.TTSOnlineBackend: "openai", "dashscope" or
 // "generic". The first two are first-party clients with hard-coded
-// request/response shapes; "generic" defers to genericDispatcher
-// (generic.go) which uses a user-supplied JSON body template and a
-// JSONPath to locate the audio in the response. The generic path
-// is the third-party escape hatch: any HTTP service that takes a
-// JSON request and returns audio bytes (or a URL) can be plugged
-// in without code changes.
+// request/response shapes; "generic" delegates to gatewayDispatcher
+// (gateway.go), backed by the shared third-party JSON HTTP gateway.
+// Any HTTP service that takes JSON and returns audio bytes or a URL
+// can therefore be plugged in without changing provider code.
 type OnlineDispatcher struct {
 	apiURL       string
 	apiKey       string
@@ -92,7 +90,7 @@ func (d *OnlineDispatcher) Render(req Request) (Result, error) {
 	case "openai":
 		return d.renderOpenAI(req)
 	case "generic":
-		return newGenericDispatcher(d.apiURL, d.apiKey, d.apiModel, d.requestTpl, d.responsePath, d.extraHeaders, d.http.Timeout).Render(req)
+		return newGatewayDispatcher(d.apiURL, d.apiKey, d.apiModel, d.requestTpl, d.responsePath, d.extraHeaders, d.http.Timeout).Render(req)
 	}
 	return Result{}, fmt.Errorf("未知的 TTS online_backend=%q（期望 dashscope / openai / generic）", d.backend)
 }

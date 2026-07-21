@@ -12,14 +12,16 @@ import (
 	"testing"
 
 	"audiobook/backend/internal/config"
+	"audiobook/backend/internal/controller"
 	"audiobook/backend/internal/database"
 	"audiobook/backend/internal/observability"
+	"audiobook/backend/internal/queue"
 )
 
 func testAPI(t *testing.T) (http.Handler, config.Config) {
 	t.Helper()
 	data := t.TempDir()
-	cfg := config.Config{Host: "127.0.0.1", Port: 8787, DataDir: data, DatabasePath: filepath.Join(data, "db.sqlite3"), StaticDir: filepath.Join(data, "dist"), ModelCache: filepath.Join(data, "models"), MaxUploadMB: 10, MaxEPUBFiles: 100, MaxEPUBUnpackedMB: 10, DefaultQuality: "standard", MaxRetries: 2, TTSBackend: "local", TTSModelPreset: "preset", TTSModelClone: "clone", TTSModelDesign: "design", AACBitrate: "96k", WorkerPollSeconds: 1, PipelineDepth: 2}
+	cfg := config.Config{Host: "127.0.0.1", Port: 8787, DataDir: data, DatabasePath: filepath.Join(data, "db.sqlite3"), StaticDir: filepath.Join(data, "dist"), ModelCache: filepath.Join(data, "models"), MaxUploadMB: 10, MaxEPUBFiles: 100, MaxEPUBUnpackedMB: 10, DefaultQuality: "standard", MaxRetries: 2, TTSBackend: "local", TTSModelPreset: "preset", TTSModelClone: "clone", TTSModelDesign: "design", AACBitrate: "96k", WorkerPollSeconds: 1}
 	for _, d := range []string{cfg.JobsDir(), cfg.VoicesDir(), cfg.StagingDir(), cfg.CacheDir(), cfg.ModelCache} {
 		os.MkdirAll(d, 0o755)
 	}
@@ -43,7 +45,11 @@ func testAPI(t *testing.T) (http.Handler, config.Config) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	engine, _ := New(cfg, db, obs)
+	q := queue.New(db, cfg.MaxRetries)
+	app := controller.New(cfg, db, q)
+	engine, _ := New(Dependencies{
+		DB: db, Queue: q, Controller: app, Observe: obs,
+	})
 	return engine, cfg
 }
 func multipartRequest(t *testing.T, path, name string, raw []byte, fields map[string]string) *http.Request {

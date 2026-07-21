@@ -70,10 +70,10 @@ func (Chapter) TableName() string { return "chapters" }
 // because they only get filled in once the driver has run.
 type Segment struct {
 	ID                string   `gorm:"column:id;primaryKey"`
-	JobID             string   `gorm:"column:job_id;not null;index:idx_segments_job_status_pos,priority:1"`
+	JobID             string   `gorm:"column:job_id;not null;uniqueIndex:uniq_segments_job_gpos,priority:1;index:idx_segments_job_status_pos,priority:1"`
 	ChapterID         string   `gorm:"column:chapter_id;not null;index:idx_segments_chapter_id"`
 	Position          int      `gorm:"column:position;not null"`
-	GlobalPosition    int      `gorm:"column:global_position;not null;uniqueIndex:uniq_segments_job_gpos,priority:1;index:idx_segments_job_status_pos,priority:3"`
+	GlobalPosition    int      `gorm:"column:global_position;not null;uniqueIndex:uniq_segments_job_gpos,priority:2;index:idx_segments_job_status_pos,priority:3"`
 	SourceText        string   `gorm:"column:source_text;not null"`
 	ModelText         string   `gorm:"column:model_text;not null"`
 	PauseAfterMS      int      `gorm:"column:pause_after_ms;not null"`
@@ -178,18 +178,6 @@ func (t Task) Payload() map[string]any {
 	return out
 }
 
-// Driver mirrors the `drivers` registry table.
-type Driver struct {
-	ID           string  `gorm:"column:id;primaryKey"`
-	Kinds        string  `gorm:"column:kinds;not null"`
-	Version      *string `gorm:"column:version"`
-	Device       *string `gorm:"column:device"`
-	LastSeenAt   string  `gorm:"column:last_seen_at;not null"`
-	MetadataJSON *string `gorm:"column:metadata_json"`
-}
-
-func (Driver) TableName() string { return "drivers" }
-
 // Book mirrors the `books` table — a persisted uploaded book on the shelf.
 type Book struct {
 	ID             string  `gorm:"column:id;primaryKey"`
@@ -209,6 +197,51 @@ type Book struct {
 }
 
 func (Book) TableName() string { return "books" }
+
+// ModelProfile is the database-backed model catalogue. Active is persisted so
+// the UI and controller boot path share one source of truth.
+type ModelProfile struct {
+	ID              string `gorm:"column:id;primaryKey" json:"id"`
+	Name            string `gorm:"column:name;not null" json:"name"`
+	Kind            string `gorm:"column:kind;not null;index:idx_model_profiles_active,priority:1" json:"kind"`
+	Role            string `gorm:"column:role;not null;index:idx_model_profiles_active,priority:2" json:"role"`
+	Provider        string `gorm:"column:provider;not null" json:"provider"`
+	Model           string `gorm:"column:model;not null" json:"model"`
+	APIURL          string `gorm:"column:api_url;not null" json:"api_url"`
+	APIKey          string `gorm:"column:api_key;not null" json:"api_key"`
+	FallbackLocal   bool   `gorm:"column:fallback_local;not null" json:"fallback_local"`
+	LocalModel      string `gorm:"column:local_model;not null" json:"local_model"`
+	LocalURL        string `gorm:"column:local_url;not null" json:"local_url"`
+	RequestTemplate string `gorm:"column:request_template;not null" json:"request_template"`
+	ResponsePath    string `gorm:"column:response_path;not null" json:"response_path"`
+	ExtraHeaders    string `gorm:"column:extra_headers;not null" json:"extra_headers"`
+	Active          bool   `gorm:"column:active;not null;index:idx_model_profiles_active,priority:3" json:"active"`
+	CreatedAt       string `gorm:"column:created_at;not null" json:"created_at"`
+	UpdatedAt       string `gorm:"column:updated_at;not null" json:"updated_at"`
+}
+
+func (ModelProfile) TableName() string { return "model_profiles" }
+
+// ModelCatalogState prevents an intentionally emptied catalogue from being
+// repopulated by the one-time legacy config migration on the next restart.
+type ModelCatalogState struct {
+	ID         int    `gorm:"column:id;primaryKey"`
+	MigratedAt string `gorm:"column:migrated_at;not null"`
+}
+
+func (ModelCatalogState) TableName() string { return "model_catalog_state" }
+
+// RuntimeConfig stores non-bootstrap controller settings as one versioned JSON
+// document. A singleton keeps updates atomic and lets the schema evolve with
+// Config's backward-compatible JSON decoder.
+type RuntimeConfig struct {
+	ID          int    `gorm:"column:id;primaryKey"`
+	PayloadJSON string `gorm:"column:payload_json;not null"`
+	MigratedAt  string `gorm:"column:migrated_at;not null"`
+	UpdatedAt   string `gorm:"column:updated_at;not null"`
+}
+
+func (RuntimeConfig) TableName() string { return "runtime_config" }
 
 // SchemaMigration mirrors the `schema_migrations` table.
 type SchemaMigration struct {
@@ -230,8 +263,10 @@ func AllModels() []any {
 		&Event{},
 		&Voice{},
 		&Task{},
-		&Driver{},
 		&Book{},
+		&ModelProfile{},
+		&ModelCatalogState{},
+		&RuntimeConfig{},
 		&SchemaMigration{},
 	}
 }

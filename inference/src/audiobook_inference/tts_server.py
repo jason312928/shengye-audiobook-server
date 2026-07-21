@@ -36,12 +36,13 @@ from __future__ import annotations
 
 import base64
 import binascii
-import json
+import contextlib
+import hashlib
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 import numpy as np
 import soundfile as sf
@@ -116,6 +117,7 @@ def _language(value: str) -> str:
 
 class LoadRequest(BaseModel):
     kind: Annotated[str, Field(pattern=r"^(preset|clone|design)$")]
+    model: str | None = None
 
 
 class PrepareVoiceRequest(BaseModel):
@@ -128,6 +130,8 @@ class PrepareVoiceRequest(BaseModel):
     language: str = "zh"
     seed: int = 42
     design_anchor_b64: str | None = None
+    model: str | None = None
+    clone_model: str | None = None
 
 
 class SynthesizeRequest(BaseModel):
@@ -141,12 +145,14 @@ class SynthesizeRequest(BaseModel):
     top_p: float | None = None
     top_k: int | None = None
     repetition_penalty: float | None = None
+    model: str | None = None
 
 
 class SynthesizeResponse(BaseModel):
     audio_b64: str
     sample_rate: int
     generation_seconds: float
+    model: str
 
 
 class PrepareVoiceResponse(BaseModel):
@@ -167,7 +173,7 @@ class LoadedModel:
 
 
 class _PromptCache:
-    """Maps ``voice_token`` to a (model_kind, prompt) pair.
+    """Maps ``voice_token`` to its model identity and prepared prompt.
 
     Cloned and design voices each produce an opaque prompt object
     that the upstream Qwen3-TTS API requires for every subsequent
@@ -178,20 +184,22 @@ class _PromptCache:
 
     def __init__(self, max_entries: int = 256) -> None:
         self._lock = threading.Lock()
-        self._entries: dict[str, tuple[str, Any, str]] = {}
+        self._entries: dict[str, tuple[str, str, Any, str]] = {}
         self._max = max_entries
 
-    def get(self, token: str) -> tuple[str, Any, str] | None:
+    def get(self, token: str) -> tuple[str, str, Any, str] | None:
         with self._lock:
             return self._entries.get(token)
 
-    def put(self, token: str, model_kind: str, prompt: Any, voice_id: str) -> None:
+    def put(
+        self, token: str, model_kind: str, model_id: str, prompt: Any, voice_id: str
+    ) -> None:
         with self._lock:
             if len(self._entries) >= self._max:
                 # Drop the oldest entry to make room.
                 oldest = next(iter(self._entries))
                 self._entries.pop(oldest, None)
-            self._entries[token] = (model_kind, prompt, voice_id)
+            self._entries[token] = (model_kind, model_id, prompt, voice_id)
 
     def invalidate(self, token: str) -> None:
         with self._lock:
@@ -218,10 +226,8 @@ def create_app(settings: TTSModelSettings | None = None) -> FastAPI:
         loaded = state["loaded"]
         if loaded is None:
             return
-        try:
+        with contextlib.suppress(Exception):
             loaded.model = None
-        except Exception:  # noqa: BLE001 — best-effort cleanup
-            pass
         if cfg.device.startswith("cuda"):
             try:
                 import torch
@@ -232,21 +238,23 @@ def create_app(settings: TTSModelSettings | None = None) -> FastAPI:
                 pass
         state["loaded"] = None
 
-    def _load(kind: str) -> LoadedModel:
-        loaded = state["loaded"]
-        target_id = {
+    def _default_model(kind: str) -> str:
+        return {
             "preset": cfg.model_preset,
             "clone": cfg.model_clone,
             "design": cfg.model_design,
         }[kind]
-        if loaded is not None and loaded.kind == kind:
+
+    def _load(kind: str, model_id: str | None = None) -> LoadedModel:
+        loaded = cast(LoadedModel | None, state["loaded"])
+        target_id = model_id or _default_model(kind)
+        if loaded is not None and loaded.kind == kind and loaded.model_id == target_id:
             return loaded
         _evict()
         import torch
         from qwen_tts import Qwen3TTSModel
 
         dtype = getattr(torch, cfg.dtype)
-        started = time.perf_counter()
         model = Qwen3TTSModel.from_pretrained(
             target_id,
             device_map=cfg.device,
@@ -254,7 +262,6 @@ def create_app(settings: TTSModelSettings | None = None) -> FastAPI:
             attn_implementation=cfg.attention,
             cache_dir=cfg.cache_dir,
         )
-        load_seconds = time.perf_counter() - started
         loaded = LoadedModel(
             kind=kind, model_id=target_id, model=model, loaded_at=time.time()
         )
@@ -284,7 +291,7 @@ def create_app(settings: TTSModelSettings | None = None) -> FastAPI:
     def load_model(req: LoadRequest) -> dict[str, Any]:
         _wait_idle()
         started = time.time()
-        loaded = _load(req.kind)
+        loaded = _load(req.kind, req.model)
         return {
             "kind": loaded.kind,
             "model_id": loaded.model_id,
@@ -293,13 +300,19 @@ def create_app(settings: TTSModelSettings | None = None) -> FastAPI:
 
     @app.post("/prepare_voice")
     def prepare_voice(req: PrepareVoiceRequest) -> PrepareVoiceResponse:
-        token = f"{req.voice_mode}:{req.job_id}:{req.voice_id}"
+        requested_model = req.model or _default_model(req.voice_mode)
+        clone_model = req.clone_model or _default_model("clone")
+        render_model = clone_model if req.voice_mode == "design" else requested_model
+        model_fingerprint = hashlib.sha256(
+            f"{requested_model}\0{render_model}".encode()
+        ).hexdigest()[:12]
+        token = f"{req.voice_mode}:{req.job_id}:{req.voice_id}:{model_fingerprint}"
         cache: _PromptCache = state["prompts"]
         existing = cache.get(token)
         if existing is not None:
-            model_kind, _, _ = existing
+            _, model_id, _, _ = existing
             return PrepareVoiceResponse(
-                voice_token=token, model=model_kind, cache_hit=True
+                voice_token=token, model=model_id, cache_hit=True
             )
 
         _wait_idle()
@@ -312,19 +325,21 @@ def create_app(settings: TTSModelSettings | None = None) -> FastAPI:
                 raise HTTPException(422, "reference_audio_b64 不是合法 base64") from exc
             ref_path = Path("/tmp") / f"ref-{token.replace(':', '_')}.flac"
             ref_path.write_bytes(audio_bytes)
-            loaded = _load("clone")
+            loaded = _load("clone", requested_model)
             _seed_local(req.seed, cfg.device)
             prompt = loaded.model.create_voice_clone_prompt(
                 ref_audio=str(ref_path),
                 ref_text=req.reference_text or None,
                 x_vector_only_mode=not bool(req.reference_text),
             )
-            cache.put(token, "clone", prompt, req.voice_id)
-            return PrepareVoiceResponse(voice_token=token, model="clone", cache_hit=False)
+            cache.put(token, "clone", loaded.model_id, prompt, req.voice_id)
+            return PrepareVoiceResponse(
+                voice_token=token, model=loaded.model_id, cache_hit=False
+            )
 
         # design mode: generate the design anchor first, then build
         # a clone prompt on top of it.
-        design_model = _load("design")
+        design_model = _load("design", requested_model)
         anchor_text = (req.reference_text or "").strip() or "自然、清晰的旁白声音"
         if len(anchor_text) > 120:
             anchor_text = anchor_text[:120]
@@ -342,14 +357,16 @@ def create_app(settings: TTSModelSettings | None = None) -> FastAPI:
             format="FLAC",
             subtype="PCM_16",
         )
-        clone_loaded = _load("clone")
+        clone_loaded = _load("clone", clone_model)
         prompt = clone_loaded.model.create_voice_clone_prompt(
             ref_audio=str(anchor_path),
             ref_text=anchor_text,
             x_vector_only_mode=False,
         )
-        cache.put(token, "design", prompt, req.voice_id)
-        return PrepareVoiceResponse(voice_token=token, model="design", cache_hit=False)
+        cache.put(token, "design", clone_loaded.model_id, prompt, req.voice_id)
+        return PrepareVoiceResponse(
+            voice_token=token, model=clone_loaded.model_id, cache_hit=False
+        )
 
     @app.post("/synthesize")
     def synthesize(req: SynthesizeRequest) -> SynthesizeResponse:
@@ -361,7 +378,7 @@ def create_app(settings: TTSModelSettings | None = None) -> FastAPI:
             if req.voice_mode == "preset":
                 if not req.speaker:
                     raise HTTPException(422, "preset 模式需要 speaker")
-                loaded = _load("preset")
+                loaded = _load("preset", req.model)
                 _seed_local(req.seed, cfg.device)
                 wavs, sample_rate = loaded.model.generate_custom_voice(
                     text=req.text,
@@ -375,8 +392,11 @@ def create_app(settings: TTSModelSettings | None = None) -> FastAPI:
                 cached = cache.get(req.voice_token)
                 if cached is None:
                     raise HTTPException(404, "voice_token 已失效或未准备")
-                _, prompt, _ = cached
-                _ = _load("clone")  # ensure clone model is resident
+                _, prompt_model_id, prompt, _ = cached
+                requested_model = req.model or _default_model("clone")
+                if prompt_model_id != requested_model:
+                    raise HTTPException(409, "voice_token 与请求的模型不匹配")
+                loaded = _load("clone", requested_model)
                 _seed_local(req.seed, cfg.device)
                 wavs, sample_rate = state["loaded"].model.generate_voice_clone(
                     text=req.text,
@@ -395,6 +415,7 @@ def create_app(settings: TTSModelSettings | None = None) -> FastAPI:
                 audio_b64=base64.b64encode(raw).decode("ascii"),
                 sample_rate=int(sample_rate),
                 generation_seconds=elapsed,
+                model=loaded.model_id,
             )
         finally:
             _release_model()

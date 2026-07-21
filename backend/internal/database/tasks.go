@@ -6,10 +6,9 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
-// Task kinds. Drivers subscribe to a subset of these.
+// Task kinds. In-process workers subscribe to a subset of these.
 const (
 	TaskKindGenerate      = "generate"
 	TaskKindValidateSmall = "validate_small"
@@ -31,15 +30,18 @@ const (
 const TaskLeaseSeconds = 60
 
 // EnqueueTask inserts a new ready task. Caller provides a fresh id
-// (uuid). Drivers should use queue.Manager.EnqueueSegment /
+// (uuid). Workers should use queue.Manager.EnqueueSegment /
 // EnqueueValidation / EnqueueAssemble instead of going here directly.
-func (d *DB) EnqueueTask(id, jobID, kind, subjectID string, priority int, payload map[string]any) error {
+func (d *DB) EnqueueTask(id, jobID, kind, subjectID string, priority int, payload map[string]any, dependsOn ...string) error {
 	raw, _ := json.Marshal(payload)
 	ts := now()
 	t := Task{
 		ID: id, JobID: jobID, Kind: kind, SubjectID: subjectID, PayloadJSON: string(raw),
 		Priority: priority, Status: "ready", Attempts: 0,
 		CreatedAt: ts, UpdatedAt: ts,
+	}
+	if len(dependsOn) > 0 {
+		t.DependsOn = nilIfEmpty(dependsOn[0])
 	}
 	return d.DB.Create(&t).Error
 }
@@ -48,15 +50,17 @@ func (d *DB) EnqueueTask(id, jobID, kind, subjectID string, priority int, payloa
 // and marks it claimed. Returns gorm.ErrRecordNotFound when the queue
 // is empty; callers should treat that as a normal idle signal, not an
 // error.
-func (d *DB) ClaimTask(kind, driverID string) (Task, error) {
+func (d *DB) ClaimTask(kind, workerID string) (Task, error) {
 	var id string
 	err := d.DB.Transaction(func(tx *gorm.DB) error {
 		row := tx.Raw(`
-			SELECT id FROM tasks
-			   WHERE status = 'ready'
-			     AND kind = ?
-			     AND (depends_on IS NULL OR depends_on IN (SELECT id FROM tasks WHERE status = 'done'))
-			   ORDER BY priority DESC, created_at ASC
+			SELECT t.id FROM tasks t
+			   JOIN jobs j ON j.id = t.job_id
+			   WHERE t.status = 'ready'
+			     AND t.kind = ?
+			     AND j.status IN ('queued', 'running')
+			     AND (t.depends_on IS NULL OR t.depends_on IN (SELECT id FROM tasks WHERE status = 'done'))
+			   ORDER BY t.priority DESC, t.created_at ASC
 			   LIMIT 1`,
 			kind,
 		).Row()
@@ -65,13 +69,20 @@ func (d *DB) ClaimTask(kind, driverID string) (Task, error) {
 		}
 		ts := now()
 		lease := time.Now().UTC().Add(TaskLeaseSeconds * time.Second).Format(time.RFC3339Nano)
-		return tx.Exec(
+		result := tx.Exec(
 			`UPDATE tasks
 			    SET status='claimed', claimed_by=?, claimed_at=?, lease_until=?,
 			        attempts=attempts+1, updated_at=?
 			  WHERE id=? AND status='ready'`,
-			driverID, ts, lease, ts, id,
-		).Error
+			workerID, ts, lease, ts, id,
+		)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
 	})
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) || err.Error() == "sql: no rows in result set" {
@@ -101,6 +112,24 @@ func (d *DB) CompleteTask(id string) error {
 	return nil
 }
 
+// RenewTaskLease extends an in-flight claim. Long TTS and FFmpeg operations
+// routinely exceed the base lease, so workers heartbeat until processing
+// finishes to prevent duplicate execution.
+func (d *DB) RenewTaskLease(id, driverID string) error {
+	ts := now()
+	lease := time.Now().UTC().Add(TaskLeaseSeconds * time.Second).Format(time.RFC3339Nano)
+	result := d.DB.Model(&Task{}).
+		Where("id = ? AND status = ? AND claimed_by = ?", id, TaskStatusClaimed, driverID).
+		Updates(map[string]any{"lease_until": lease, "updated_at": ts})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errors.New("task lease is no longer owned by worker")
+	}
+	return nil
+}
+
 // FailTask either reschedules (retry) or marks terminal failure.
 func (d *DB) FailTask(id, reason string, retry bool) error {
 	ts := now()
@@ -126,7 +155,7 @@ func (d *DB) FailTask(id, reason string, retry bool) error {
 func (d *DB) CancelJobTasks(jobID string) error {
 	ts := now()
 	return d.DB.Model(&Task{}).
-		Where("job_id = ? AND status IN ?", jobID, []string{"ready", "claimed"}).
+		Where("job_id = ? AND status = ?", jobID, TaskStatusReady).
 		UpdateColumns(map[string]any{"status": "cancelled", "updated_at": ts}).Error
 }
 
@@ -163,34 +192,6 @@ func (d *DB) GetTask(id string) (Task, error) {
 func (d *DB) ListJobTasks(jobID string) ([]Task, error) {
 	var rows []Task
 	if err := d.DB.Where("job_id = ?", jobID).Order("created_at").Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	return rows, nil
-}
-
-// TouchDriver records/refreshes a driver heartbeat. Called on
-// register and on every periodic ping. The kinds field is a JSON
-// array.
-func (d *DB) TouchDriver(id string, kinds []string, version, device string, metadata map[string]any) error {
-	kindsRaw, _ := json.Marshal(kinds)
-	metaRaw, _ := json.Marshal(metadata)
-	ts := now()
-	drv := Driver{
-		ID: id, Kinds: string(kindsRaw), Version: &version, Device: &device,
-		LastSeenAt: ts, MetadataJSON: ptr(string(metaRaw)),
-	}
-	return d.DB.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"kinds", "version", "device", "last_seen_at", "metadata_json"}),
-	}).Create(&drv).Error
-}
-
-// ListActiveDrivers returns drivers whose last_seen_at is within the
-// staleness window. Replaces the worker-heartbeat.json probe.
-func (d *DB) ListActiveDrivers(staleAfter time.Duration) ([]Driver, error) {
-	cutoff := time.Now().UTC().Add(-staleAfter).Format(time.RFC3339Nano)
-	var rows []Driver
-	if err := d.DB.Where("last_seen_at >= ?", cutoff).Order("last_seen_at DESC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	return rows, nil

@@ -71,6 +71,9 @@ func (d *DB) Initialize() error {
 	if err := d.DB.AutoMigrate(AllModels()...); err != nil {
 		return fmt.Errorf("auto-migrate: %w", err)
 	}
+	if err := d.repairSegmentPositionIndex(); err != nil {
+		return err
+	}
 	// Partial indexes from schema.sql that GORM tags cannot express.
 	partials := []string{
 		`CREATE INDEX IF NOT EXISTS idx_tasks_ready  ON tasks(status, priority DESC, created_at) WHERE status = 'ready'`,
@@ -89,6 +92,39 @@ func (d *DB) Initialize() error {
 		1, now(), desc,
 	).Error; err != nil {
 		return fmt.Errorf("record migration: %w", err)
+	}
+	if err := d.DB.Exec(
+		`INSERT OR IGNORE INTO schema_migrations(version, applied_at, description) VALUES(?,?,?)`,
+		2, now(), "repair segments job/global-position unique index",
+	).Error; err != nil {
+		return fmt.Errorf("record segment index migration: %w", err)
+	}
+	return nil
+}
+
+// repairSegmentPositionIndex fixes databases created by the early GORM model
+// where uniq_segments_job_gpos accidentally covered global_position alone.
+// Positions restart at zero for each job, so the intended constraint must be
+// the composite (job_id, global_position) declared in schema.sql.
+func (d *DB) repairSegmentPositionIndex() error {
+	type indexColumn struct {
+		Seqno int    `gorm:"column:seqno"`
+		Name  string `gorm:"column:name"`
+	}
+	var columns []indexColumn
+	if err := d.DB.Raw(`PRAGMA index_info('uniq_segments_job_gpos')`).Scan(&columns).Error; err != nil {
+		return fmt.Errorf("inspect segment position index: %w", err)
+	}
+	if len(columns) == 2 && columns[0].Name == "job_id" && columns[1].Name == "global_position" {
+		return nil
+	}
+	if err := d.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`DROP INDEX IF EXISTS uniq_segments_job_gpos`).Error; err != nil {
+			return err
+		}
+		return tx.Exec(`CREATE UNIQUE INDEX uniq_segments_job_gpos ON segments(job_id, global_position)`).Error
+	}); err != nil {
+		return fmt.Errorf("repair segment position index: %w", err)
 	}
 	return nil
 }
@@ -121,7 +157,7 @@ func Now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 // package-local alias for the unexported callers below.
 func now() string { return Now() }
 
-// NewID returns a fresh UUIDv4. Drivers and tests use it to mint new
+// NewID returns a fresh UUIDv4. Workers and tests use it to mint new
 // row identifiers.
 func NewID() string { return uuid.NewString() }
 

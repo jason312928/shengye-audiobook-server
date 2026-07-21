@@ -2,7 +2,7 @@
 // transitions across jobs and segments. Repository and workflow code
 // MUST call these helpers rather than mutating status fields
 // directly.
-package lifecycle
+package domain
 
 import "fmt"
 
@@ -25,7 +25,7 @@ const (
 // rejected; the controller decides which next state to record after
 // observing worker progress.
 var jobTransitions = map[JobStatus]map[JobStatus]bool{
-	JobQueued:     {JobRunning: true, JobCancelling: true, JobPausing: true},
+	JobQueued:     {JobRunning: true, JobAssembling: true, JobCancelling: true, JobPausing: true},
 	JobRunning:    {JobPausing: true, JobCancelling: true, JobAssembling: true, JobFailed: true},
 	JobPausing:    {JobPaused: true, JobCancelling: true},
 	JobPaused:     {JobQueued: true, JobCancelling: true},
@@ -56,16 +56,46 @@ func ApplyJobTransition(from, to JobStatus) error {
 	return fmt.Errorf("%w: job %s -> %s", ErrInvalidTransition, from, to)
 }
 
+// JobActionTarget maps a user command to its canonical next state. Keeping
+// this mapping beside the transition graph prevents HTTP and persistence
+// layers from developing independent state machines.
+func JobActionTarget(action string, from JobStatus) (JobStatus, error) {
+	targets := map[string]map[JobStatus]JobStatus{
+		"pause": {
+			JobQueued: JobPausing, JobRunning: JobPausing,
+		},
+		"resume": {
+			JobPaused: JobQueued,
+		},
+		"cancel": {
+			JobQueued: JobCancelling, JobRunning: JobCancelling,
+			JobPaused: JobCancelling, JobPausing: JobCancelling,
+			JobAssembling: JobCancelling,
+		},
+		"retry": {
+			JobFailed: JobQueued, JobCancelled: JobQueued,
+		},
+	}
+	target, ok := targets[action][from]
+	if !ok {
+		return "", fmt.Errorf("%w: job %s cannot %s", ErrInvalidTransition, from, action)
+	}
+	if err := ApplyJobTransition(from, target); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
 // SegmentStatus is the public lifecycle state of a single segment.
 type SegmentStatus string
 
 const (
-	SegmentPending      SegmentStatus = "pending"
-	SegmentProcessing   SegmentStatus = "processing"
-	SegmentCompleted    SegmentStatus = "completed"
-	SegmentAccepted     SegmentStatus = "accepted"
-	SegmentNeedsReview  SegmentStatus = "needs_review"
-	SegmentFailed       SegmentStatus = "failed"
+	SegmentPending     SegmentStatus = "pending"
+	SegmentProcessing  SegmentStatus = "processing"
+	SegmentCompleted   SegmentStatus = "completed"
+	SegmentAccepted    SegmentStatus = "accepted"
+	SegmentNeedsReview SegmentStatus = "needs_review"
+	SegmentFailed      SegmentStatus = "failed"
 )
 
 var segmentTransitions = map[SegmentStatus]map[SegmentStatus]bool{

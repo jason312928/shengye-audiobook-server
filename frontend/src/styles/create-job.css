@@ -1,0 +1,170 @@
+/* Task creation: hierarchy stays open while controls share one material. */
+.create-page { max-width: 1500px; }
+.create-page .page-header { max-width: 46rem; margin-bottom: 2.25rem; }
+.create-page .breadcrumbs a { color: var(--muted); cursor: pointer; transition: color .18s ease; }
+.create-page .breadcrumbs a:hover { color: var(--ink); }
+
+.create-panel.card,
+[data-theme="dark"] .create-panel.card {
+  background: var(--panel-bg) !important;
+  border-color: var(--panel-border) !important;
+  box-shadow: 0 20px 52px rgba(39,52,81,.08), inset 0 1px rgba(255,255,255,.3) !important;
+  backdrop-filter: blur(30px) saturate(1.16);
+  -webkit-backdrop-filter: blur(30px) saturate(1.16);
+}
+
+[data-theme="dark"] .create-panel.card {
+  box-shadow: 0 22px 58px rgba(0,0,0,.18), inset 0 1px rgba(255,255,255,.055) !important;
+}
+
+.chapter-choice.card,
+[data-theme="dark"] .chapter-choice.card {
+  min-height: 7.1rem;
+  background: rgba(255,255,255,.12) !important;
+  border-color: var(--control-border-muted) !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.28) !important;
+  opacity: 1;
+  backdrop-filter: blur(16px);
+  transition: border-color .18s ease, background-color .18s ease, box-shadow .18s ease, opacity .18s ease !important;
+}
+
+[data-theme="dark"] .chapter-choice.card { background: rgba(19,25,37,.32) !important; }
+.chapter-choice.card.muted { opacity: .58; }
+.chapter-choice.card.muted:hover { opacity: .8; }
+.chapter-choice.card.selected {
+  background: color-mix(in srgb, var(--control-bg-primary) 58%, transparent) !important;
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--control-border) 66%) !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.34), 0 8px 24px rgba(52,67,101,.055) !important;
+}
+
+.glass-disclosure {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--field-bg) 74%, transparent) !important;
+  border-color: var(--field-border) !important;
+  border-radius: .82rem !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.24);
+}
+
+.summary-count {
+  color: var(--ink) !important;
+  background: var(--control-bg) !important;
+  border: 1px solid var(--control-border) !important;
+  box-shadow: inset 0 1px var(--control-highlight);
+}
+
+.create-submit {
+  min-height: 3rem !important;
+  background: var(--control-bg-primary) !important;
+  border-color: color-mix(in srgb, var(--control-border) 76%, var(--accent) 24%) !important;
+  box-shadow: var(--control-shadow) !important;
+  color: var(--ink) !important;
+}
+
+.create-submit:hover:not(:disabled) {
+  background: var(--control-bg-primary) !important;
+  border-color: color-mix(in srgb, var(--control-border) 70%, var(--accent) 30%) !important;
+  box-shadow: var(--control-shadow-hover) !important;
+}
+
+.create-page .checkbox {
+  background-color: color-mix(in srgb, var(--field-bg) 76%, transparent);
+  border-color: var(--field-border);
+  box-shadow: inset 0 1px rgba(255,255,255,.3);
+}
+
+.create-page .checkbox:checked {
+  background-color: color-mix(in srgb, var(--accent) 68%, #62708c 32%);
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--field-border) 48%);
+}
+
+/* Creation controls: keep compact actions legible and deliberately spaced. */
+.create-page .chapter-panel > .card-body > :first-child {
+  min-height: 5.75rem;
+  padding-block: 1rem;
+}
+
+.create-page .chapter-bulk-actions {
+  flex: 0 0 auto;
+  gap: .3rem;
+  padding: .25rem;
+  border-radius: .95rem;
+}
+
+.create-page .chapter-bulk-actions .bulk-action {
+  flex: 0 0 auto;
+  min-width: 4.5rem;
+  min-height: 2.35rem !important;
+  padding: 0 .8rem !important;
+  white-space: nowrap;
+  font-size: .78rem !important;
+  line-height: 1 !important;
+}
+
+.create-page .voice-mode-switch {
+  min-height: 2.7rem;
+  padding: .25rem;
+  border-radius: .9rem;
+}
+
+.create-page .voice-mode-switch .btn {
+  min-width: 0;
+  min-height: 2.15rem !important;
+  padding-inline: .5rem !important;
+  font-size: .76rem !important;
+  white-space: nowrap;
+}
+
+.create-page .chapter-panel .card-body > .grid {
+  padding: 1rem;
+  scrollbar-gutter: stable;
+}
+
+.create-page .chapter-choice.card {
+  border-radius: 1rem;
+}
+
+.create-page .chapter-choice.card:hover {
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--control-border-muted)) !important;
+  background: color-mix(in srgb, var(--control-bg) 58%, transparent) !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.5), 0 10px 24px rgba(52,67,101,.07) !important;
+}
+
+.create-page .create-panel h3,
+.create-page .chapter-panel h2 {
+  letter-spacing: -.02em;
+}
+
+.create-page .create-panel .card-body {
+  gap: .9rem;
+}
+
+.create-page .create-panel .form-control + .form-control {
+  margin-top: .1rem;
+}
+
+.create-page .glass-disclosure {
+  transition: border-color .18s ease, background-color .18s ease, box-shadow .18s ease;
+}
+
+.create-page .glass-disclosure:hover {
+  border-color: color-mix(in srgb, var(--field-border) 76%, var(--ink) 24%) !important;
+}
+
+.create-page .create-submit {
+  font-size: .9rem !important;
+  font-weight: 680 !important;
+  letter-spacing: -.01em;
+}
+
+@media (max-width: 520px) {
+  .create-page .chapter-panel > .card-body > :first-child {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .create-page .chapter-bulk-actions {
+    width: 100%;
+  }
+
+  .create-page .chapter-bulk-actions .bulk-action { flex: 1 1 0; }
+}

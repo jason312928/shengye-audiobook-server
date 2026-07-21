@@ -11,13 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"audiobook/backend/internal/books"
+	"audiobook/backend/internal/controller"
 	"audiobook/backend/internal/database"
+	"audiobook/backend/internal/media"
 	"audiobook/backend/internal/security"
-	"audiobook/backend/internal/service"
 	"audiobook/backend/internal/textproc"
 
 	"github.com/gin-gonic/gin"
@@ -47,6 +47,11 @@ func (a *API) registerPublic(r *gin.Engine) {
 	api.GET("/settings", a.settings)
 	api.GET("/settings/runtime", a.runtimeSettings)
 	api.PUT("/settings/runtime", a.updateRuntimeSettings)
+	api.GET("/models", a.listModelProfiles)
+	api.POST("/models", a.createModelProfile)
+	api.PUT("/models/:id", a.updateModelProfile)
+	api.DELETE("/models/:id", a.deleteModelProfile)
+	api.POST("/models/:id/apply", a.applyModelProfileHandler)
 	// Bookshelf
 	api.GET("/bookshelf", a.listBookshelf)
 	api.POST("/bookshelf", a.addToBookshelf)
@@ -92,12 +97,12 @@ func upload(c *gin.Context, max int64) (string, []byte, error) {
 }
 
 func (a *API) preview(c *gin.Context) {
-	name, raw, e := upload(c, a.Cfg.MaxUploadMB*1024*1024)
+	name, raw, e := upload(c, a.App.Config.MaxUploadMB*1024*1024)
 	if e != nil {
 		detail(c, 422, e.Error())
 		return
 	}
-	book, e := a.Svc.Preview(name, raw)
+	book, e := a.App.Preview(name, raw)
 	if e != nil {
 		detail(c, 422, e.Error())
 		return
@@ -110,17 +115,17 @@ func (a *API) preview(c *gin.Context) {
 }
 
 func (a *API) createJob(c *gin.Context) {
-	name, raw, e := upload(c, a.Cfg.MaxUploadMB*1024*1024)
+	name, raw, e := upload(c, a.App.Config.MaxUploadMB*1024*1024)
 	if e != nil {
 		detail(c, 422, e.Error())
 		return
 	}
-	options, e := service.DecodeOptions(c.DefaultPostForm("options_json", "{}"))
+	options, e := controller.DecodeOptions(c.DefaultPostForm("options_json", "{}"))
 	if e != nil {
 		detail(c, 422, e.Error())
 		return
 	}
-	var edits []service.EditedChapter
+	var edits []controller.EditedChapter
 	if value, ok := c.GetPostForm("chapters_json"); ok {
 		decoder := json.NewDecoder(strings.NewReader(value))
 		decoder.DisallowUnknownFields()
@@ -131,13 +136,13 @@ func (a *API) createJob(c *gin.Context) {
 	} else {
 		edits = nil
 	}
-	over := service.Overrides{Title: c.PostForm("title"), Author: c.PostForm("author"), Language: c.PostForm("language")}
-	id, e := a.Svc.CreateJob(name, raw, options, over, edits)
+	over := controller.Overrides{Title: c.PostForm("title"), Author: c.PostForm("author"), Language: c.PostForm("language")}
+	id, e := a.App.CreateJob(name, raw, options, over, edits)
 	if e != nil {
 		detail(c, 422, e.Error())
 		return
 	}
-	if e = a.Jobs.CreateSegmentTasks(id, options); e != nil {
+	if e = a.App.CreateSegmentTasks(id, options); e != nil {
 		detail(c, 500, e.Error())
 		return
 	}
@@ -173,7 +178,7 @@ func (a *API) jobAction(c *gin.Context) {
 		detail(c, 404, "未知操作")
 		return
 	}
-	state, e := a.Jobs.RequestAction(c.Param("id"), action)
+	state, e := a.App.RequestAction(c.Param("id"), action)
 	if e != nil {
 		handleErr(c, e)
 		return
@@ -187,7 +192,7 @@ func (a *API) deleteJob(c *gin.Context) {
 		handleErr(c, e)
 		return
 	}
-	if _, e = security.EnsureWithin(a.Cfg.JobsDir(), dir); e != nil {
+	if _, e = security.EnsureWithin(a.App.Config.JobsDir(), dir); e != nil {
 		handleErr(c, e)
 		return
 	}
@@ -245,7 +250,7 @@ func (a *API) regenerate(c *gin.Context) {
 	prepared := textproc.Prepare(body.Text)
 	payload := fmt.Sprintf("manual-v2\x00%s\x00%v\x00%s\x00%s", current["job_id"], current["global_position"], current["source_text"], prepared)
 	sum := sha256.Sum256([]byte(payload))
-	job, e := a.Jobs.RegenerateSegment(c.Param("id"), prepared, hex.EncodeToString(sum[:]))
+	job, e := a.App.RegenerateSegment(c.Param("id"), prepared, hex.EncodeToString(sum[:]))
 	if e != nil {
 		handleErr(c, e)
 		return
@@ -259,7 +264,7 @@ func (a *API) regenerate(c *gin.Context) {
 }
 
 func (a *API) accept(c *gin.Context) {
-	job, e := a.Jobs.AcceptSegment(c.Param("id"))
+	job, e := a.App.AcceptSegment(c.Param("id"))
 	if e != nil {
 		if errors.Is(e, database.ErrNotFound) {
 			detail(c, 404, "片段不存在")
@@ -273,7 +278,7 @@ func (a *API) accept(c *gin.Context) {
 }
 
 func (a *API) reopen(c *gin.Context) {
-	job, e := a.Jobs.ReopenSegment(c.Param("id"))
+	job, e := a.App.ReopenSegment(c.Param("id"))
 	if e != nil {
 		if errors.Is(e, database.ErrNotFound) {
 			detail(c, 404, "片段不存在")
@@ -364,7 +369,7 @@ func (a *API) createVoice(c *gin.Context) {
 		return
 	}
 	id := database.NewID()
-	dir := filepath.Join(a.Cfg.VoicesDir(), id)
+	dir := filepath.Join(a.App.Config.VoicesDir(), id)
 	if e = os.MkdirAll(dir, 0o755); e != nil {
 		handleErr(c, e)
 		return
@@ -386,7 +391,7 @@ func (a *API) createVoice(c *gin.Context) {
 		detail(c, 422, "参考音频不可用："+string(out))
 		return
 	}
-	duration, probeErr := probeDuration(standard)
+	duration, probeErr := media.Duration(standard)
 	if probeErr != nil || duration < 3 || duration > 60 {
 		e = fmt.Errorf("duration")
 		detail(c, 422, "参考音频不可用：参考音频时长需为 3–60 秒，建议 10–30 秒")
@@ -413,7 +418,7 @@ func (a *API) deleteVoice(c *gin.Context) {
 		return
 	}
 	if audio != "" {
-		p, e := security.EnsureWithin(a.Cfg.VoicesDir(), audio)
+		p, e := security.EnsureWithin(a.App.Config.VoicesDir(), audio)
 		if e == nil {
 			_ = os.RemoveAll(filepath.Dir(p))
 		}
@@ -433,13 +438,13 @@ func (a *API) listBookshelf(c *gin.Context) {
 }
 
 func (a *API) addToBookshelf(c *gin.Context) {
-	name, raw, e := upload(c, a.Cfg.MaxUploadMB*1024*1024)
+	name, raw, e := upload(c, a.App.Config.MaxUploadMB*1024*1024)
 	if e != nil {
 		detail(c, 422, e.Error())
 		return
 	}
 	safe := security.SanitizeFilename(name, "book")
-	kind, e := security.ValidateUpload(raw, safe, a.Cfg.MaxUploadMB*1024*1024, a.Cfg.MaxEPUBFiles, a.Cfg.MaxEPUBUnpackedMB*1024*1024)
+	kind, e := security.ValidateUpload(raw, safe, a.App.Config.MaxUploadMB*1024*1024, a.App.Config.MaxEPUBFiles, a.App.Config.MaxEPUBUnpackedMB*1024*1024)
 	if e != nil {
 		detail(c, 422, e.Error())
 		return
@@ -461,7 +466,7 @@ func (a *API) addToBookshelf(c *gin.Context) {
 	}
 
 	id := database.NewID()
-	dir := filepath.Join(a.Cfg.BookshelfDir(), id)
+	dir := filepath.Join(a.App.Config.BookshelfDir(), id)
 	if e = os.MkdirAll(dir, 0o755); e != nil {
 		handleErr(c, e)
 		return
@@ -542,7 +547,7 @@ func (a *API) bookshelfCover(c *gin.Context) {
 		detail(c, 404, "该书无封面")
 		return
 	}
-	p, e := security.EnsureWithin(a.Cfg.BookshelfDir(), *cp)
+	p, e := security.EnsureWithin(a.App.Config.BookshelfDir(), *cp)
 	if e != nil {
 		detail(c, 404, "封面文件不存在")
 		return
@@ -621,7 +626,7 @@ func (a *API) deleteBookshelfBook(c *gin.Context) {
 	}
 	// Remove on-disk directory.
 	dir := filepath.Dir(filePath)
-	if _, ee := security.EnsureWithin(a.Cfg.BookshelfDir(), dir); ee == nil {
+	if _, ee := security.EnsureWithin(a.App.Config.BookshelfDir(), dir); ee == nil {
 		_ = os.RemoveAll(dir)
 	}
 	_ = coverPath // kept for consistency; cleaned up via dir removal.
@@ -640,12 +645,12 @@ func (a *API) createJobFromBookshelf(c *gin.Context) {
 		detail(c, 422, "书架文件不可读")
 		return
 	}
-	options, e := service.DecodeOptions(c.DefaultPostForm("options_json", "{}"))
+	options, e := controller.DecodeOptions(c.DefaultPostForm("options_json", "{}"))
 	if e != nil {
 		detail(c, 422, e.Error())
 		return
 	}
-	var edits []service.EditedChapter
+	var edits []controller.EditedChapter
 	if value, ok := c.GetPostForm("chapters_json"); ok {
 		decoder := json.NewDecoder(strings.NewReader(value))
 		decoder.DisallowUnknownFields()
@@ -661,7 +666,7 @@ func (a *API) createJobFromBookshelf(c *gin.Context) {
 				title, _ := ch["title"].(string)
 				text, _ := ch["text"].(string)
 				inc, _ := ch["included"].(bool)
-				edits = append(edits, service.EditedChapter{
+				edits = append(edits, controller.EditedChapter{
 					Position: int(pos), Title: title, Text: text, Included: inc,
 				})
 			}
@@ -669,17 +674,17 @@ func (a *API) createJobFromBookshelf(c *gin.Context) {
 	}
 
 	filename := bookEntry["source_filename"].(string)
-	over := service.Overrides{
+	over := controller.Overrides{
 		Title:    defaultString(c.PostForm("title"), bookEntry["title"].(string)),
 		Author:   defaultString(c.PostForm("author"), bookEntry["author"].(string)),
 		Language: defaultString(c.PostForm("language"), bookEntry["language"].(string)),
 	}
-	id, e := a.Svc.CreateJob(filename, raw, options, over, edits)
+	id, e := a.App.CreateJob(filename, raw, options, over, edits)
 	if e != nil {
 		detail(c, 422, e.Error())
 		return
 	}
-	if e = a.Jobs.CreateSegmentTasks(id, options); e != nil {
+	if e = a.App.CreateSegmentTasks(id, options); e != nil {
 		detail(c, 500, e.Error())
 		return
 	}
@@ -689,21 +694,4 @@ func (a *API) createJobFromBookshelf(c *gin.Context) {
 		return
 	}
 	c.JSON(201, job)
-}
-
-// probeDuration runs ffprobe to read the container duration in seconds.
-func probeDuration(path string) (float64, error) {
-	out, e := exec.Command("ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", path).Output()
-	if e != nil {
-		return 0, e
-	}
-	var result struct {
-		Format struct {
-			Duration string `json:"duration"`
-		} `json:"format"`
-	}
-	if e = json.Unmarshal(out, &result); e != nil {
-		return 0, e
-	}
-	return strconv.ParseFloat(result.Format.Duration, 64)
 }

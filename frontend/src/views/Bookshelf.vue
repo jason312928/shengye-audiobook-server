@@ -151,8 +151,8 @@ function formatDate(value: string) {
           <p v-if="book.author" class="text-xs text-base-content/50 truncate">{{ book.author }}</p>
           <p class="text-[11px] text-base-content/40 mt-1">{{ book.chapter_count }} 章 · {{ formatDate(book.created_at) }}</p>
         </div>
-        <div class="absolute top-1 left-1 opacity-0 group-hover:opacity-100 transition-opacity">
-          <button class="btn btn-circle btn-ghost btn-xs text-error" title="移除" @click.stop="deleteBook(book.id, book.title)">
+        <div class="absolute top-2 left-2 z-10 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+          <button class="bookshelf-delete-button" type="button" :aria-label="`删除《${book.title}》`" title="删除此书" @click.stop="deleteBook(book.id, book.title)">
             <Icon name="trash" :size="13" />
           </button>
         </div>

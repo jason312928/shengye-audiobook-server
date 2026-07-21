@@ -5,96 +5,47 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
-	"sync"
 	"time"
 
 	"audiobook/backend/internal/config"
 	"audiobook/backend/internal/database"
-	"audiobook/backend/internal/lifecycle"
+	"audiobook/backend/internal/domain"
+	"audiobook/backend/internal/media"
 	"audiobook/backend/internal/queue"
+	"audiobook/backend/internal/taskruntime"
 
-	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-// runtimeQueue is the production queue adapter that satisfies our
-// Queue interface on top of queue.Manager.
-type runtimeQueue struct{ m *queue.Manager }
-
-func (q *runtimeQueue) ClaimTask(kind, driverID string) (Task, error) {
-	row, err := q.m.ClaimTask(kind, driverID)
-	if err != nil {
-		return Task{}, err
-	}
-	return Task{
-		ID: row.ID, JobID: row.JobID, Kind: row.Kind,
-		SubjectID: row.SubjectID, Payload: row.Payload(),
-	}, nil
-}
-func (q *runtimeQueue) CompleteTask(id string) error { return q.m.CompleteTask(id) }
-func (q *runtimeQueue) FailTask(id, reason string, retry bool) error {
-	return q.m.FailTask(id, reason, retry)
-}
-
-// runtimeRepo adapts *database.DB to SegmentRepository. It does the
-// minimum amount of SQL the worker needs.
-type runtimeRepo struct{ db *database.DB }
-
-func (r *runtimeRepo) GetSegment(id string) (map[string]any, error) {
-	return r.db.GetSegment(id)
-}
-func (r *runtimeRepo) GetVoice(id string) (map[string]any, error) {
-	return r.db.GetVoice(id)
-}
-func (r *runtimeRepo) GetJob(id string) (JobInfo, error) {
-	j, err := r.db.GetJob(id)
-	if err != nil {
-		return JobInfo{}, err
-	}
-	return JobInfo{ID: j.ID, WorkDir: j.WorkDir}, nil
-}
-func (r *runtimeRepo) PatchSegment(id string, p SegmentPatch) error {
-	return r.db.PatchSegment(id, database.SegmentPatch{
-		Status:            p.Status,
-		AudioPath:         p.AudioPath,
-		DurationSeconds:   p.DurationSeconds,
-		GenerationSeconds: p.GenerationSeconds,
-		Validation:        p.Validation,
-		AsrText:           p.AsrText,
-		Similarity:        p.Similarity,
-		Error:             p.Error,
-	})
-}
-func (r *runtimeRepo) Event(jobID *string, message, level, category string, data any) error {
-	return r.db.Event(jobID, message, level, category, data)
-}
 
 // Options wires the worker up. Mode is one of "online", "local",
 // "auto". OnlineDispatcher / LocalDispatcher are constructed by the
 // caller because they are not package-private.
 type Options struct {
-	Cfg       config.Config
-	Queue     *queue.Manager
-	DB        *database.DB
-	Online    Dispatcher
-	Local     Dispatcher
-	Log       *zap.Logger
-	WorkerID  string
-	PollMS    int
+	Cfg      config.Config
+	Queue    *queue.Manager
+	DB       *database.DB
+	Workflow interface {
+		MarkRunning(jobID string) error
+		SynthesisCompleted(jobID, segmentID, taskID, quality, language string) error
+		SettleControl(jobID string) error
+		TaskFailed(jobID, segmentID, reason string) error
+	}
+	Online   Dispatcher
+	Local    Dispatcher
+	Log      *zap.Logger
+	WorkerID string
+	PollMS   int
 }
 
 // Worker is the long-lived goroutine.
 type Worker struct {
 	opts   Options
-	wg     sync.WaitGroup
-	cancel context.CancelFunc
+	runner *taskruntime.Runner
 }
 
 // Start spawns the worker goroutine and returns immediately.
@@ -106,46 +57,20 @@ func Start(opts Options) *Worker {
 		opts.PollMS = 800
 	}
 	w := &Worker{opts: opts}
-	ctx, cancel := context.WithCancel(context.Background())
-	w.cancel = cancel
-	w.wg.Add(1)
-	go w.run(ctx)
+	w.runner = taskruntime.Start(taskruntime.Options{
+		Name: "TTS", Log: opts.Log,
+		PollInterval: time.Duration(opts.PollMS) * time.Millisecond,
+		Tick: func(ctx context.Context) (bool, error) {
+			return w.tick(ctx, opts.Queue, opts.DB)
+		},
+	})
 	return w
 }
 
 // Stop signals the worker to exit and waits for it.
 func (w *Worker) Stop() {
-	if w.cancel != nil {
-		w.cancel()
-	}
-	w.wg.Wait()
-}
-
-func (w *Worker) run(ctx context.Context) {
-	defer w.wg.Done()
-	rq := &runtimeQueue{m: w.opts.Queue}
-	rr := &runtimeRepo{db: w.opts.DB}
-	w.opts.Queue.ReclaimExpiredTasks()
-	w.opts.Log.Info("TTS worker started", zap.String("id", w.opts.WorkerID), zap.String("mode", w.opts.Cfg.TTSBackend))
-	ticker := time.NewTicker(time.Duration(w.opts.PollMS) * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-		}
-		worked, err := w.tick(ctx, rq, rr)
-		if err != nil {
-			w.opts.Log.Warn("TTS tick error", zap.Error(err))
-		}
-		if !worked {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
+	if w.runner != nil {
+		w.runner.Stop()
 	}
 }
 
@@ -159,15 +84,44 @@ func (w *Worker) tick(ctx context.Context, rq Queue, rr SegmentRepository) (bool
 		}
 		return false, err
 	}
-	if err := w.processOne(ctx, task, rq, rr); err != nil {
-		w.opts.Log.Warn("TTS task failed terminally", zap.String("task", task.ID), zap.Error(err))
-		_ = rq.FailTask(task.ID, err.Error(), false)
+	stopLease := taskruntime.KeepAlive(ctx, time.Duration(database.TaskLeaseSeconds/3)*time.Second,
+		func() error { return rq.RenewTaskLease(task.ID, w.opts.WorkerID) }, w.opts.Log)
+	processErr := w.processOne(ctx, task, rq, rr)
+	stopLease()
+	var bookkeepingErr error
+	if processErr != nil {
+		w.opts.Log.Warn("TTS task failed", zap.String("task", task.ID), zap.Error(processErr))
+		retrying, failErr := rq.FailTask(task.ID, processErr.Error(), true)
+		if failErr != nil {
+			bookkeepingErr = fmt.Errorf("record TTS task failure: %w", failErr)
+		} else if retrying {
+			reason := processErr.Error()
+			if err := rr.PatchSegment(task.SubjectID, SegmentPatch{
+				Status: string(domain.SegmentPending), Error: &reason,
+			}); err != nil {
+				bookkeepingErr = fmt.Errorf("reset segment for retry: %w", err)
+			}
+		} else if !retrying && w.opts.Workflow != nil {
+			if err := w.opts.Workflow.TaskFailed(task.JobID, task.SubjectID, processErr.Error()); err != nil {
+				bookkeepingErr = fmt.Errorf("record terminal TTS failure: %w", err)
+			}
+		}
 	}
-	return true, nil
+	if w.opts.Workflow != nil {
+		if err := w.opts.Workflow.SettleControl(task.JobID); err != nil {
+			bookkeepingErr = errors.Join(bookkeepingErr, fmt.Errorf("settle job control: %w", err))
+		}
+	}
+	return true, bookkeepingErr
 }
 
 func (w *Worker) processOne(ctx context.Context, task Task, rq Queue, rr SegmentRepository) error {
-	payload := task.Payload
+	if w.opts.Workflow != nil {
+		if err := w.opts.Workflow.MarkRunning(task.JobID); err != nil {
+			return fmt.Errorf("标记任务运行失败: %w", err)
+		}
+	}
+	payload := task.Payload()
 	segID, _ := payload["segment_id"].(string)
 	if segID == "" {
 		return fmt.Errorf("task %s missing segment_id", task.ID)
@@ -187,7 +141,9 @@ func (w *Worker) processOne(ctx context.Context, task Task, rq Queue, rr Segment
 	pos := int(posFloat)
 
 	// Mark the segment as processing so the UI reflects in-flight work.
-	_ = rr.PatchSegment(segID, SegmentPatch{Status: string(lifecycle.SegmentProcessing)})
+	if err := rr.PatchSegment(segID, SegmentPatch{Status: string(domain.SegmentProcessing)}); err != nil {
+		return fmt.Errorf("标记片段处理中失败: %w", err)
+	}
 	_ = rr.Event(&task.JobID,
 		fmt.Sprintf("片段 %d 开始生成音频", pos),
 		"info", "model", map[string]any{"task": task.ID})
@@ -195,12 +151,13 @@ func (w *Worker) processOne(ctx context.Context, task Task, rq Queue, rr Segment
 	// Decode the GenerationOptions from the payload so we know which
 	// voice mode / speaker / seed to use.
 	var opts struct {
-		VoiceMode         string  `json:"voice_mode"`
-		Speaker           string  `json:"speaker"`
-		VoiceID           *string `json:"voice_id"`
-		VoiceDesign       *string `json:"voice_design"`
-		Language          string  `json:"language"`
-		Seed              int     `json:"seed"`
+		VoiceMode         string   `json:"voice_mode"`
+		Speaker           string   `json:"speaker"`
+		VoiceID           *string  `json:"voice_id"`
+		VoiceDesign       *string  `json:"voice_design"`
+		Language          string   `json:"language"`
+		Quality           string   `json:"quality"`
+		Seed              int      `json:"seed"`
 		Temperature       *float64 `json:"temperature"`
 		TopP              *float64 `json:"top_p"`
 		TopK              *int     `json:"top_k"`
@@ -209,20 +166,23 @@ func (w *Worker) processOne(ctx context.Context, task Task, rq Queue, rr Segment
 	_ = json.Unmarshal([]byte(optionsJSON), &opts)
 
 	req := Request{
-		JobID:           task.JobID,
-		SegmentID:       segID,
-		GlobalPosition:  pos,
-		Text:            text,
-		Language:        opts.Language,
-		VoiceMode:       opts.VoiceMode,
-		Speaker:         opts.Speaker,
-		Seed:            opts.Seed,
-		Temperature:     opts.Temperature,
-		TopP:            opts.TopP,
-		TopK:            opts.TopK,
+		JobID:             task.JobID,
+		SegmentID:         segID,
+		GlobalPosition:    pos,
+		Text:              text,
+		Language:          opts.Language,
+		VoiceMode:         opts.VoiceMode,
+		ModelPreset:       w.opts.Cfg.TTSModelPreset,
+		ModelClone:        w.opts.Cfg.TTSModelClone,
+		ModelDesign:       w.opts.Cfg.TTSModelDesign,
+		Speaker:           opts.Speaker,
+		Seed:              opts.Seed,
+		Temperature:       opts.Temperature,
+		TopP:              opts.TopP,
+		TopK:              opts.TopK,
 		RepetitionPenalty: opts.RepetitionPenalty,
-		WorkDir:         workDir,
-		JobIDForToken:   task.JobID,
+		WorkDir:           workDir,
+		JobIDForToken:     task.JobID,
 	}
 	if opts.VoiceID != nil {
 		req.VoiceID = *opts.VoiceID
@@ -251,32 +211,25 @@ func (w *Worker) processOne(ctx context.Context, task Task, rq Queue, rr Segment
 		}
 	}
 
-	// Dispatch. Auto mode tries online first, falls back to local.
-	dispatched := false
+	// Dispatch. The picker mirrors asr.Worker.pickDispatcher so the
+	// same nil-safety rules apply on both sides of the pipeline.
+	// Returning an error (instead of dereferencing a missing
+	// dispatcher) is critical: a misconfigured controller must
+	// surface as a task failure, not a controller crash.
 	var (
 		res Result
 		err error
 	)
-	switch w.opts.Cfg.TTSBackend {
-	case "online":
-		res, err = w.opts.Online.Render(req)
-		dispatched = true
-	case "local":
-		res, err = w.opts.Local.Render(req)
-		dispatched = true
-	case "auto":
-		res, err = w.opts.Online.Render(req)
-		dispatched = true
-		if err != nil && w.opts.Local != nil {
+	dispatcher, pickErr := w.pickDispatcher()
+	if pickErr != nil {
+		err = pickErr
+	} else {
+		res, err = dispatcher.Render(req)
+		if w.opts.Cfg.TTSBackend == string(ModeAuto) && err != nil && dispatcher == w.opts.Online && w.opts.Local != nil {
 			w.opts.Log.Warn("online TTS failed, falling back to local", zap.Error(err))
 			res, err = w.opts.Local.Render(req)
 		}
-	default:
-		// Unknown mode → treat as local for safety.
-		res, err = w.opts.Local.Render(req)
-		dispatched = true
 	}
-	_ = dispatched
 
 	if err != nil {
 		_ = rr.Event(&task.JobID,
@@ -291,7 +244,7 @@ func (w *Worker) processOne(ctx context.Context, task Task, rq Queue, rr Segment
 		return fmt.Errorf("保存片段音频失败: %w", writeErr)
 	}
 	duration := res.GenerationSeconds
-	if probed, e := probeDuration(segPath); e == nil && probed > 0 {
+	if probed, e := media.Duration(segPath); e == nil && probed > 0 {
 		duration = probed
 	}
 	validation := res.Validation
@@ -303,22 +256,29 @@ func (w *Worker) processOne(ctx context.Context, task Task, rq Queue, rr Segment
 	validation["channels"] = 1
 	validation["generation_seconds"] = res.GenerationSeconds
 	validationJSON, _ := json.Marshal(validation)
-	_ = rr.PatchSegment(segID, SegmentPatch{
-		Status:            string(lifecycle.SegmentCompleted),
+	if err := rr.PatchSegment(segID, SegmentPatch{
+		Status:            string(domain.SegmentCompleted),
 		AudioPath:         strPtr(segPath),
 		DurationSeconds:   floatPtr(duration),
 		GenerationSeconds: floatPtr(res.GenerationSeconds),
 		Validation:        validationJSON,
-	})
+	}); err != nil {
+		return fmt.Errorf("更新片段完成状态失败: %w", err)
+	}
+	if w.opts.Workflow != nil {
+		if err := w.opts.Workflow.SynthesisCompleted(task.JobID, segID, task.ID, opts.Quality, opts.Language); err != nil {
+			return fmt.Errorf("推进生成流水线失败: %w", err)
+		}
+	}
 	if err := rq.CompleteTask(task.ID); err != nil {
 		return err
 	}
 	_ = rr.Event(&task.JobID,
 		fmt.Sprintf("片段 %d 生成完成（%d 秒，%v 模式）", pos, int(duration), w.opts.Cfg.TTSBackend),
 		"info", "model", map[string]any{
-			"task":              task.ID,
+			"task":               task.ID,
 			"generation_seconds": res.GenerationSeconds,
-			"duration_seconds":  duration,
+			"duration_seconds":   duration,
 		})
 	return nil
 }
@@ -331,12 +291,19 @@ func (w *Worker) writeSegmentAudio(workDir string, position int, audio []byte, s
 	if workDir == "" {
 		return "", fmt.Errorf("work_dir is empty")
 	}
+	if len(audio) == 0 {
+		return "", fmt.Errorf("dispatcher returned empty audio")
+	}
+	if sampleRate <= 0 {
+		sampleRate = 24000
+	}
 	dir := filepath.Join(workDir, "segments")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
 	out := filepath.Join(dir, fmt.Sprintf("%08d.flac", position))
 	tmp := out + ".partial"
+	defer os.Remove(tmp)
 	// Always re-encode through ffmpeg so downstream code can rely on
 	// a uniform FLAC container. Drop the audio to a temporary file
 	// first so ffmpeg can probe it.
@@ -364,28 +331,41 @@ func (w *Worker) writeSegmentAudio(workDir string, position int, audio []byte, s
 	return out, nil
 }
 
-func probeDuration(path string) (float64, error) {
-	out, err := exec.Command("ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", path).Output()
-	if err != nil {
-		return 0, err
+// pickDispatcher selects which Dispatcher to use for a task based
+// on the configured TTS backend. Mirrors asr.Worker.pickDispatcher
+// so the same nil-safety rules apply on both sides of the
+// pipeline: returning an error (instead of dereferencing a missing
+// dispatcher) is critical because a misconfigured controller must
+// surface as a task failure, not a controller crash.
+//
+// In "auto" mode we always prefer Online; the caller falls back to
+// Local on a non-nil retriable error. We never silently degrade to
+// "treat as local" for an unknown backend, because that hid bugs
+// where a typo / stale config turned into a nil-pointer panic.
+func (w *Worker) pickDispatcher() (Dispatcher, error) {
+	switch w.opts.Cfg.TTSBackend {
+	case "local":
+		if w.opts.Local == nil {
+			return nil, fmt.Errorf("tts.backend=local 但未配置 tts.local_url（或 Go Controller 启动时本地推理服务未就绪）")
+		}
+		return w.opts.Local, nil
+	case "online":
+		if w.opts.Online == nil {
+			return nil, fmt.Errorf("tts.backend=online 但未配置 tts.api_url（在线 TTS dispatcher 未构造）")
+		}
+		return w.opts.Online, nil
+	case "auto":
+		if w.opts.Online != nil {
+			return w.opts.Online, nil
+		}
+		if w.opts.Local != nil {
+			return w.opts.Local, nil
+		}
+		return nil, fmt.Errorf("tts.backend=auto 但既未配置在线 TTS 也未配置本地 TTS")
+	default:
+		return nil, fmt.Errorf("未识别的 tts.backend=%q（应为 local / online / auto）", w.opts.Cfg.TTSBackend)
 	}
-	var r struct {
-		Format struct {
-			Duration string `json:"duration"`
-		} `json:"format"`
-	}
-	if err := json.Unmarshal(out, &r); err != nil {
-		return 0, err
-	}
-	return strconv.ParseFloat(r.Format.Duration, 64)
 }
 
-func strPtr(s string) *string      { return &s }
-func floatPtr(f float64) *float64  { return &f }
-
-// silenceMarkers exposes helpers used by gin handlers in tests. It
-// exists so a future test file can reference package-level helpers
-// without triggering an unused-import lint.
-var _ = fs.FileMode(0)
-var _ = strings.TrimSpace
-var _ = gin.H{}
+func strPtr(s string) *string     { return &s }
+func floatPtr(f float64) *float64 { return &f }

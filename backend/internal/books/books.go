@@ -14,7 +14,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"audiobook/backend/internal/model"
+	"audiobook/backend/internal/domain"
 	"audiobook/backend/internal/textproc"
 
 	epubreader "github.com/simp-lee/epub"
@@ -25,7 +25,7 @@ import (
 
 var chapterRE = regexp.MustCompile(`(?i)^(?:第[0-9一二三四五六七八九十百千万零〇两]+[章节卷回部篇]|chapter\s+[0-9ivxlcdm]+\b|序章|楔子|前言|后记|尾声).{0,80}$`)
 
-func Parse(filename, kind string, raw []byte) (model.Book, error) {
+func Parse(filename, kind string, raw []byte) (domain.Book, error) {
 	if kind == "txt" {
 		return parseTXT(filename, raw)
 	}
@@ -59,10 +59,10 @@ func decodeTXT(raw []byte) (string, string, error) {
 	return string(decoded), "gb18030", nil
 }
 
-func parseTXT(filename string, raw []byte) (model.Book, error) {
+func parseTXT(filename string, raw []byte) (domain.Book, error) {
 	text, enc, err := decodeTXT(raw)
 	if err != nil {
-		return model.Book{}, err
+		return domain.Book{}, err
 	}
 	probe := []rune(textproc.Normalize(firstRunes(text, 20000), "auto"))
 	cjk := 0
@@ -82,9 +82,9 @@ func parseTXT(filename string, raw []byte) (model.Book, error) {
 			bounds = append(bounds, i)
 		}
 	}
-	chapters := []model.Chapter{}
+	chapters := []domain.Chapter{}
 	if len(bounds) == 0 {
-		chapters = append(chapters, model.Chapter{Position: 0, Title: "正文", RawText: text, NormalizedText: textproc.Normalize(text, language), Included: true})
+		chapters = append(chapters, domain.Chapter{Position: 0, Title: "正文", RawText: text, NormalizedText: textproc.Normalize(text, language), Included: true})
 	} else {
 		if bounds[0] > 0 && strings.TrimSpace(strings.Join(lines[:bounds[0]], "")) != "" {
 			bounds = append([]int{0}, bounds...)
@@ -106,14 +106,14 @@ func parseTXT(filename string, raw []byte) (model.Book, error) {
 					body = title
 				}
 			}
-			chapters = append(chapters, model.Chapter{Position: len(chapters), Title: title, RawText: block, NormalizedText: textproc.Normalize(body, language), Included: true})
+			chapters = append(chapters, domain.Chapter{Position: len(chapters), Title: title, RawText: block, NormalizedText: textproc.Normalize(body, language), Included: true})
 		}
 	}
 	title := strings.TrimSpace(strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename)))
 	if title == "" {
 		title = "未命名书籍"
 	}
-	return model.Book{Title: title, Language: language, Chapters: chapters, Warnings: []string{"TXT 编码识别为 " + enc}}, nil
+	return domain.Book{Title: title, Language: language, Chapters: chapters, Warnings: []string{"TXT 编码识别为 " + enc}}, nil
 }
 
 func firstRunes(s string, n int) string {
@@ -157,14 +157,14 @@ type packageXML struct {
 type manifestItem struct{ ID, Href, MediaType, Properties string }
 type tocEntry struct{ Fragment, Title string }
 
-func parseEPUB(filename string, raw []byte) (model.Book, error) {
+func parseEPUB(filename string, raw []byte) (domain.Book, error) {
 	parsed, err := epubreader.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
-		return model.Book{}, fmt.Errorf("EPUB 解析失败：%v", err)
+		return domain.Book{}, fmt.Errorf("EPUB 解析失败：%v", err)
 	}
 	defer parsed.Close()
 	md := parsed.Metadata()
-	book := model.Book{Warnings: append([]string{}, parsed.Warnings()...)}
+	book := domain.Book{Warnings: append([]string{}, parsed.Warnings()...)}
 	if len(md.Titles) > 0 {
 		book.Title = strings.TrimSpace(md.Titles[0])
 	}
@@ -202,7 +202,7 @@ func parseEPUB(filename string, raw []byte) (model.Book, error) {
 		}
 		content, e := ch.RawContent()
 		if e != nil {
-			return model.Book{}, fmt.Errorf("EPUB 清单引用了不存在的文件：%s", ch.Href)
+			return domain.Book{}, fmt.Errorf("EPUB 清单引用了不存在的文件：%s", ch.Href)
 		}
 		entries := entriesBySpine[spineIndex]
 		if len(entries) > 0 {
@@ -210,7 +210,7 @@ func parseEPUB(filename string, raw []byte) (model.Book, error) {
 			if len(sections) > 0 {
 				for _, section := range sections {
 					href := ch.Href
-					book.Chapters = append(book.Chapters, model.Chapter{Position: len(book.Chapters), Title: truncateRunes(section.Title, 300), Href: &href, RawText: section.Text, NormalizedText: textproc.Normalize(section.Text, book.Language), Included: true})
+					book.Chapters = append(book.Chapters, domain.Chapter{Position: len(book.Chapters), Title: truncateRunes(section.Title, 300), Href: &href, RawText: section.Text, NormalizedText: textproc.Normalize(section.Text, book.Language), Included: true})
 				}
 				continue
 			}
@@ -227,10 +227,10 @@ func parseEPUB(filename string, raw []byte) (model.Book, error) {
 			heading = fmt.Sprintf("章节 %d", len(book.Chapters)+1)
 		}
 		href := ch.Href
-		book.Chapters = append(book.Chapters, model.Chapter{Position: len(book.Chapters), Title: truncateRunes(heading, 300), Href: &href, RawText: text, NormalizedText: textproc.Normalize(text, book.Language), Included: true})
+		book.Chapters = append(book.Chapters, domain.Chapter{Position: len(book.Chapters), Title: truncateRunes(heading, 300), Href: &href, RawText: text, NormalizedText: textproc.Normalize(text, book.Language), Included: true})
 	}
 	if len(book.Chapters) == 0 {
-		return model.Book{}, fmt.Errorf("EPUB spine 中没有可朗读章节")
+		return domain.Book{}, fmt.Errorf("EPUB spine 中没有可朗读章节")
 	}
 	if cover, e := parsed.Cover(); e == nil {
 		book.Cover = cover.Data

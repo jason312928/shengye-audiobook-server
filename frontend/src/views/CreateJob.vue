@@ -15,6 +15,8 @@ const author = ref("");
 const chapters = ref<BookPreviewChapter[]>([]);
 const warnings = ref<string[]>([]);
 const voices = ref<VoicesResponse | null>(null);
+const voicesLoading = ref(true);
+const voicesError = ref<string | null>(null);
 const loading = ref(true);
 const submitting = ref(false);
 const error = ref<string | null>(null);
@@ -40,8 +42,6 @@ const includedChapters = computed(() => chapters.value.filter((c) => c.included)
 const characterCount = computed(() => includedChapters.value.reduce((t, c) => t + c.text.length, 0));
 const canSubmit = computed(() => includedChapters.value.length > 0 && voiceReady.value && !submitting.value);
 
-function selectAll() { for (const c of chapters.value) c.included = true; }
-function deselectAll() { for (const c of chapters.value) c.included = false; }
 function normalizedLanguage(value?: string) {
   const language = value?.trim().toLowerCase() || "auto";
   if (language.startsWith("zh")) return "zh";
@@ -55,8 +55,23 @@ function toggleFormat(fmt: "m4a" | "m4b", checked: boolean) {
     : options.value.output_formats.filter((f) => f !== fmt);
 }
 
+async function loadVoices() {
+  voicesLoading.value = true;
+  voicesError.value = null;
+  try {
+    voices.value = await api.voices();
+    if (!voices.value.presets.some((voice) => voice.id === options.value.speaker)) {
+      options.value.speaker = voices.value.presets[0]?.id || "";
+    }
+  } catch (e) {
+    voicesError.value = e instanceof Error ? e.message : "声音列表加载失败";
+  } finally {
+    voicesLoading.value = false;
+  }
+}
+
 onMounted(async () => {
-  try { voices.value = await api.voices(); } catch { /* ok */ }
+  await loadVoices();
   try {
     shelfBook.value = await api.bookshelfBook(props.bookId);
     title.value = shelfBook.value.title;
@@ -84,7 +99,8 @@ async function submit() {
     form.set("author", author.value);
     form.set("language", options.value.language);
     form.set("options_json", JSON.stringify(options.value));
-    form.set("chapters_json", JSON.stringify(chapters.value));
+    // Chapter inclusion is owned by the bookshelf editor. Omitting
+    // chapters_json makes the backend use that single saved selection.
     const job = await api.createJobFromBookshelf(shelfBook.value!.id, form);
     await router.push({ name: routeNames.job, params: { id: job.id } });
   } catch (e) {
@@ -116,50 +132,45 @@ async function submit() {
           <li>新建任务</li>
         </ul>
       </div>
-      <h1 class="text-2xl font-bold tracking-tight">新建任务</h1>
-      <p class="text-sm text-base-content/60">选择本次要生成的章节，配置声音与参数后提交。</p>
+      <h1 class="text-2xl font-bold tracking-tight">确认生成配置</h1>
+      <p class="text-sm text-base-content/60">章节范围已从书架带入，这里只需选择声音与输出参数。</p>
     </header>
 
     <div class="create-layout grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 items-start">
-      <!-- ═══ Left: Chapter selection ═══ -->
-      <div class="card create-panel chapter-panel bg-base-100 border border-base-300 shadow-sm">
+      <!-- ═══ Left: Saved generation scope ═══ -->
+      <div class="card create-panel generation-scope overflow-hidden bg-base-100 border border-base-300 shadow-sm">
         <div class="card-body p-0">
-          <!-- Header -->
-          <div class="flex items-center justify-between gap-3 px-5 py-3 border-b border-base-300">
+          <div class="flex items-center justify-between gap-4 px-5 py-4 border-b border-base-300">
             <div>
-              <h2 class="card-title text-base">选择章节</h2>
-              <p class="text-xs text-base-content/50 mt-0.5">未选中的章节留在书架，可下次再生成</p>
-            </div>
-            <div class="glass-segmented chapter-bulk-actions" role="group" aria-label="章节批量选择">
-              <button class="btn btn-sm bulk-action" type="button" @click="selectAll">全选</button>
-              <button class="btn btn-sm bulk-action" type="button" @click="deselectAll">全不选</button>
-            </div>
-          </div>
-
-          <!-- Chapter cards -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 p-4 max-h-[calc(100vh-18rem)] overflow-y-auto">
-            <label
-              v-for="(chapter, index) in chapters"
-              :key="chapter.position"
-              :class="['card card-compact chapter-choice border cursor-pointer transition-all', { selected: chapter.included, muted: !chapter.included }]"
-            >
-              <div class="card-body gap-1 p-3">
-                <div class="flex items-start gap-2">
-                  <input v-model="chapter.included" type="checkbox" class="checkbox checkbox-sm checkbox-primary mt-0.5 flex-shrink-0" />
-                  <div class="flex flex-col min-w-0 gap-0.5">
-                    <strong class="text-sm truncate">{{ chapter.title || `章节 ${index + 1}` }}</strong>
-                    <span class="text-[11px] text-base-content/50">{{ chapter.text.length.toLocaleString() }} 字</span>
-                  </div>
+              <div class="flex items-center gap-2">
+                <span class="grid size-8 place-items-center rounded-full bg-primary/10 text-primary"><Icon name="check" :size="16" /></span>
+                <div>
+                  <h2 class="card-title text-base">生成范围已确认</h2>
+                  <p class="text-xs text-base-content/50 mt-0.5">来自书架中保存的章节选择</p>
                 </div>
-                <p class="text-[11px] text-base-content/40 line-clamp-2 leading-relaxed pl-7">{{ chapter.text.slice(0, 100) }}{{ chapter.text.length > 100 ? '…' : '' }}</p>
               </div>
-            </label>
+            </div>
+            <button class="btn btn-ghost btn-sm" type="button" @click="router.push({ name: 'editBook', params: { id: props.bookId } })">修改章节</button>
           </div>
 
-          <!-- Footer -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-4 max-h-[calc(100vh-20rem)] overflow-y-auto">
+            <div
+              v-for="(chapter, index) in includedChapters"
+              :key="chapter.position"
+              class="generation-chapter flex items-center gap-3 rounded-xl border border-base-300 bg-base-200/35 px-3 py-3"
+            >
+              <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-base-100 text-[11px] font-mono text-base-content/50">{{ index + 1 }}</span>
+              <div class="min-w-0 flex-1">
+                <strong class="block truncate text-sm">{{ chapter.title || `章节 ${chapter.position + 1}` }}</strong>
+                <span class="text-[11px] text-base-content/45">{{ chapter.text.length.toLocaleString() }} 字</span>
+              </div>
+              <Icon name="check" :size="14" class="shrink-0 text-success" />
+            </div>
+          </div>
+
           <div class="flex items-center justify-between px-5 py-3 border-t border-base-300 bg-base-200/50 rounded-b-box">
             <span class="text-sm text-base-content/60">
-              已选 <strong class="font-semibold text-base-content">{{ includedChapters.length }}</strong> / {{ chapters.length }} 章
+              将生成 <strong class="font-semibold text-base-content">{{ includedChapters.length }}</strong> 章
             </span>
             <span class="text-xs text-base-content/50 tabular-nums">{{ characterCount.toLocaleString() }} 字</span>
           </div>
@@ -174,18 +185,29 @@ async function submit() {
           <div class="card-body gap-3 p-5">
             <h3 class="card-title text-base">朗读声音</h3>
 
-            <div class="glass-segmented voice-mode-switch w-full" role="tablist" aria-label="声音来源">
-              <button :class="['btn btn-sm flex-1', { selected: options.voice_mode === 'preset' }]" type="button" role="tab" :aria-selected="options.voice_mode === 'preset'" @click="options.voice_mode = 'preset'">预设</button>
-              <button :class="['btn btn-sm flex-1', { selected: options.voice_mode === 'design' }]" type="button" role="tab" :aria-selected="options.voice_mode === 'design'" @click="options.voice_mode = 'design'">描述</button>
-              <button :class="['btn btn-sm flex-1', { selected: options.voice_mode === 'clone' }]" type="button" role="tab" :aria-selected="options.voice_mode === 'clone'" @click="options.voice_mode = 'clone'">克隆</button>
+            <div class="join voice-mode-switch w-full" role="tablist" aria-label="声音来源">
+              <button :class="['btn btn-sm join-item flex-1', { 'btn-active btn-primary': options.voice_mode === 'preset' }]" type="button" role="tab" :aria-selected="options.voice_mode === 'preset'" @click="options.voice_mode = 'preset'">预设</button>
+              <button :class="['btn btn-sm join-item flex-1', { 'btn-active btn-primary': options.voice_mode === 'design' }]" type="button" role="tab" :aria-selected="options.voice_mode === 'design'" @click="options.voice_mode = 'design'">描述</button>
+              <button :class="['btn btn-sm join-item flex-1', { 'btn-active btn-primary': options.voice_mode === 'clone' }]" type="button" role="tab" :aria-selected="options.voice_mode === 'clone'" @click="options.voice_mode = 'clone'">克隆</button>
+            </div>
+
+            <div v-if="voicesLoading" class="flex items-center gap-2 py-4 text-xs text-base-content/50">
+              <span class="loading loading-spinner loading-xs"></span>正在加载声音…
+            </div>
+            <div v-else-if="voicesError" role="alert" class="alert alert-error alert-soft py-2 text-xs">
+              <span class="min-w-0 flex-1">{{ voicesError }}</span>
+              <button type="button" class="btn btn-ghost btn-xs" @click="loadVoices">重试</button>
             </div>
 
             <!-- Presets -->
-            <div v-if="options.voice_mode === 'preset'" class="flex flex-col gap-1 max-h-52 overflow-y-auto -mx-1 px-1">
+            <div v-else-if="options.voice_mode === 'preset'" class="flex flex-col gap-1 max-h-52 overflow-y-auto -mx-1 px-1" role="radiogroup" aria-label="预设声音">
               <button
                 v-for="voice in voices?.presets"
                 :key="voice.id"
-                :class="['voice-option flex items-center gap-2 px-3 py-2 rounded-lg text-left cursor-pointer', { selected: options.speaker === voice.id }]"
+                type="button"
+                role="radio"
+                :aria-checked="options.speaker === voice.id"
+                :class="['btn btn-ghost h-auto min-h-0 justify-start gap-2 px-3 py-2 text-left', { 'btn-active bg-base-200 border-primary': options.speaker === voice.id }]"
                 @click="options.speaker = voice.id"
               >
                 <span class="flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-full bg-base-200 text-base-content/60">
@@ -196,7 +218,9 @@ async function submit() {
                   <span class="text-[11px] text-base-content/50 truncate">{{ voice.description }}</span>
                 </span>
                 <span class="badge badge-ghost badge-xs text-[10px] ml-auto flex-shrink-0">{{ voice.native_language.toUpperCase() }}</span>
+                <Icon v-if="options.speaker === voice.id" name="check" :size="14" class="shrink-0 text-primary" />
               </button>
+              <div v-if="!voices?.presets.length" class="py-4 text-center text-xs text-base-content/50">暂无可用预设声音</div>
             </div>
 
             <!-- Design -->
@@ -206,13 +230,22 @@ async function submit() {
             </label>
 
             <!-- Clone -->
-            <label v-else class="form-control">
-              <div class="label"><span class="label-text text-xs">已保存声音</span></div>
-              <select v-model="options.voice_id" class="select select-bordered select-xs glass-field w-full">
-                <option value="">选择已保存声音</option>
-                <option v-for="voice in voices?.custom" :key="voice.id" :value="voice.id">{{ voice.name }}</option>
-              </select>
-            </label>
+            <div v-else class="flex flex-col gap-1" role="radiogroup" aria-label="克隆声音">
+              <button
+                v-for="voice in voices?.custom"
+                :key="voice.id"
+                type="button"
+                role="radio"
+                :aria-checked="options.voice_id === voice.id"
+                :class="['btn btn-ghost h-auto min-h-0 justify-start px-3 py-2 text-left', { 'btn-active bg-base-200 border-primary': options.voice_id === voice.id }]"
+                @click="options.voice_id = voice.id"
+              >
+                <Icon name="voice" :size="14" />
+                <span class="min-w-0 flex-1 truncate">{{ voice.name }}</span>
+                <Icon v-if="options.voice_id === voice.id" name="check" :size="14" class="shrink-0 text-primary" />
+              </button>
+              <p v-if="!voices?.custom.length" class="py-3 text-center text-xs text-base-content/50">暂无克隆声音，请先到声音管理添加</p>
+            </div>
           </div>
         </div>
 
@@ -308,9 +341,7 @@ async function submit() {
           {{ submitting ? '创建中…' : `开始生成 ${includedChapters.length} 章` }}
         </button>
 
-        <p v-if="chapters.length - includedChapters.length > 0" class="text-[11px] text-base-content/40 text-center -mt-2">
-          未选的 {{ chapters.length - includedChapters.length }} 章留在书架，可下次再生成
-        </p>
+        <p class="text-[11px] text-base-content/40 text-center -mt-2">要调整章节，请返回书籍编辑页修改并保存</p>
       </aside>
     </div>
   </div>

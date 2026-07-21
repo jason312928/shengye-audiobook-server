@@ -27,7 +27,10 @@ _inference_lock_serial = False  # set in main; only one in-flight transcribe
 class TranscribeRequest(BaseModel):
     audio_b64: str
     language: str = "zh"
-    model: Annotated[str, Field(pattern=r"^(small|medium)$")] = "small"
+    # Go supplies the concrete model id. The optional kind retains the
+    # small/medium decoding profile and keeps older alias-only clients working.
+    model: str | None = None
+    model_kind: Annotated[str, Field(pattern=r"^(small|medium)$")] | None = None
     beam_size: int = 1
 
 
@@ -53,13 +56,12 @@ def create_app(settings: ASRModelSettings | None = None) -> FastAPI:
         "medium": None,
     }
 
-    def _load(kind: str) -> _WhisperInstance:
+    def _load(kind: str, model_name: str) -> _WhisperInstance:
         inst = state[kind]
-        if inst is not None:
+        if inst is not None and inst.model_name == model_name:
             return inst
         from faster_whisper import WhisperModel
 
-        model_name = cfg.model_small if kind == "small" else cfg.model_medium
         beam_size = (
             cfg.small_beam_size if kind == "small" else cfg.medium_beam_size
         )
@@ -102,9 +104,19 @@ def create_app(settings: ASRModelSettings | None = None) -> FastAPI:
             tmp.write(audio_bytes)
             tmp_path = Path(tmp.name)
         try:
-            inst = _load(req.model)
+            # Backward compatibility: model="small|medium" used to mean a
+            # profile alias. New Go clients send both the exact id and kind.
+            if req.model_kind is None and req.model in {"small", "medium"}:
+                model_kind = req.model
+                model_name = cfg.model_small if model_kind == "small" else cfg.model_medium
+            else:
+                model_kind = req.model_kind or "small"
+                model_name = req.model or (
+                    cfg.model_small if model_kind == "small" else cfg.model_medium
+                )
+            inst = _load(model_kind, model_name)
             beam_size = (
-                cfg.small_beam_size if req.model == "small" else cfg.medium_beam_size
+                cfg.small_beam_size if model_kind == "small" else cfg.medium_beam_size
             )
             started = time.perf_counter()
             segments, info = inst.model.transcribe(
@@ -118,7 +130,7 @@ def create_app(settings: ASRModelSettings | None = None) -> FastAPI:
             return TranscribeResponse(
                 text=text,
                 language=info.language,
-                model=req.model,
+                model=inst.model_name,
                 inference_seconds=elapsed,
             )
         finally:

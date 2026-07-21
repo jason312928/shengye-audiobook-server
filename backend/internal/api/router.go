@@ -6,12 +6,11 @@ import (
 	"strings"
 	"sync"
 
-	"audiobook/backend/internal/config"
 	"audiobook/backend/internal/controller"
 	"audiobook/backend/internal/database"
+	"audiobook/backend/internal/inference"
 	"audiobook/backend/internal/observability"
 	"audiobook/backend/internal/queue"
-	"audiobook/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -23,11 +22,9 @@ import (
 // goroutines inside the same binary, so they share memory with the
 // HTTP layer instead of speaking HTTP to it.
 type API struct {
-	Cfg   config.Config
 	DB    *database.DB
-	Svc   *service.Service
+	App   *controller.Controller
 	Queue *queue.Manager
-	Jobs  *controller.Jobs
 	Obs   *observability.Provider
 
 	// workersMu guards the in-process worker readiness bits the
@@ -45,6 +42,23 @@ type API struct {
 	ttsDetail       string
 	asrDetail       string
 	assemblerDetail string
+	settingsMu      sync.Mutex
+
+	// Inference is the optional Manager that owns the local
+	// Python inference servers. nil when the user opted out of
+	// in-process lifecycle management.
+	Inference *inference.Manager
+}
+
+// Dependencies is the process-wide runtime graph assembled in main. API does
+// does not construct queue/controller instances of its own, so HTTP and
+// background workers always operate through the same application objects.
+type Dependencies struct {
+	DB         *database.DB
+	Controller *controller.Controller
+	Queue      *queue.Manager
+	Observe    *observability.Provider
+	Inference  *inference.Manager
 }
 
 // New constructs the gin engine with the public route group wired to
@@ -54,25 +68,27 @@ type API struct {
 // The API struct is also returned so the caller (main.go) can poke
 // worker-readiness flags and other runtime state without going
 // through the HTTP layer.
-func New(cfg config.Config, db *database.DB, obs *observability.Provider) (*gin.Engine, *API) {
+func New(deps Dependencies) (*gin.Engine, *API) {
+	cfg := deps.Controller.Config
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	r.Use(observability.DefaultMiddleware(obs, 0, nil)...)
-	q := queue.New(db)
-	svc := &service.Service{Config: cfg, DB: db}
-	a := &API{Cfg: cfg, DB: db, Svc: svc, Queue: q, Jobs: controller.NewJobs(cfg, db, q), Obs: obs}
+	r.Use(observability.DefaultMiddleware(deps.Observe, 0, nil)...)
+	a := &API{
+		DB: deps.DB, App: deps.Controller, Queue: deps.Queue,
+		Obs: deps.Observe, Inference: deps.Inference,
+	}
 	a.registerPublic(r)
 	a.static(r)
-	if h := obs.MetricsHandler(); h != nil {
-		r.GET(obs.MetricsPath(), h)
+	if h := deps.Observe.MetricsHandler(); h != nil {
+		r.GET(deps.Observe.MetricsPath(), h)
 	}
-	if obs != nil && obs.Logger != nil {
-		obs.Logger.Info("api started",
+	if deps.Observe != nil && deps.Observe.Logger != nil {
+		deps.Observe.Logger.Info("api started",
 			zap.String("host", cfg.Host),
 			zap.Int("port", cfg.Port),
 		)
 	}
-	_ = db.Event(nil, "API 服务启动", "info", "application", nil)
+	_ = deps.DB.Event(nil, "API 服务启动", "info", "application", nil)
 	return r, a
 }
 

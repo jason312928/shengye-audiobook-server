@@ -57,6 +57,11 @@ func AccessLog(logger *Logger) gin.HandlerFunc {
 
 		rid, _ := c.Get(ContextKeyRequestID)
 		status := c.Writer.Status()
+		// Health checks and metrics are machine traffic. Logging every successful
+		// poll overwhelms the useful lifecycle and task messages.
+		if status < http.StatusBadRequest && (path == "/api/health" || path == "/metrics") {
+			return
+		}
 		errs := c.Errors.ByType(gin.ErrorTypePrivate | gin.ErrorTypePublic)
 		fields := []zap.Field{
 			zap.String("request_id", asString(rid)),
@@ -81,6 +86,8 @@ func AccessLog(logger *Logger) gin.HandlerFunc {
 			logger.Error("http", fields...)
 		case status >= 400:
 			logger.Warn("http", fields...)
+		case c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead:
+			logger.Debug("http", fields...)
 		default:
 			logger.Info("http", fields...)
 		}

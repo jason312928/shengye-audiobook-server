@@ -15,19 +15,23 @@ import (
 // is the "local" half of the ASR backend selection, mirroring
 // tts.LocalDispatcher.
 type LocalDispatcher struct {
-	baseURL string
-	http    *http.Client
+	baseURL     string
+	http        *http.Client
+	smallModel  string
+	mediumModel string
 }
 
 // NewLocalDispatcher constructs a dispatcher pointing at the local
 // Python server (e.g. http://127.0.0.1:8792).
-func NewLocalDispatcher(baseURL string, timeout time.Duration) *LocalDispatcher {
+func NewLocalDispatcher(baseURL string, timeout time.Duration, smallModel, mediumModel string) *LocalDispatcher {
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
 	}
 	return &LocalDispatcher{
-		baseURL: baseURL,
-		http:    &http.Client{Timeout: timeout},
+		baseURL:     baseURL,
+		http:        &http.Client{Timeout: timeout},
+		smallModel:  smallModel,
+		mediumModel: mediumModel,
 	}
 }
 
@@ -36,10 +40,18 @@ func (d *LocalDispatcher) Kind() string { return "local" }
 
 // Transcribe implements the Dispatcher interface.
 func (d *LocalDispatcher) Transcribe(audio []byte, language, model string) (TranscribeResult, error) {
+	modelID := d.smallModel
+	if model == "medium" {
+		modelID = d.mediumModel
+	}
+	if modelID == "" {
+		modelID = model
+	}
 	payload := map[string]any{
-		"audio_b64": base64.StdEncoding.EncodeToString(audio),
-		"language":  language,
-		"model":     model,
+		"audio_b64":  base64.StdEncoding.EncodeToString(audio),
+		"language":   language,
+		"model":      modelID,
+		"model_kind": model,
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

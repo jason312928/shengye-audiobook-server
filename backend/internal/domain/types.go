@@ -1,4 +1,4 @@
-package model
+package domain
 
 type GenerationOptions struct {
 	VoiceMode          string   `json:"voice_mode"`

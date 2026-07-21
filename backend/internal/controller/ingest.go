@@ -1,4 +1,4 @@
-package service
+package controller
 
 import (
 	"crypto/sha256"
@@ -12,19 +12,14 @@ import (
 	"time"
 
 	"audiobook/backend/internal/books"
-	"audiobook/backend/internal/config"
 	"audiobook/backend/internal/database"
-	"audiobook/backend/internal/model"
+	"audiobook/backend/internal/domain"
 	"audiobook/backend/internal/security"
 	"audiobook/backend/internal/textproc"
 )
 
 const cacheSchema = "segment-v3"
 
-type Service struct {
-	Config config.Config
-	DB     *database.DB
-}
 type EditedChapter struct {
 	Position int    `json:"position"`
 	Title    string `json:"title"`
@@ -33,17 +28,17 @@ type EditedChapter struct {
 }
 type Overrides struct{ Title, Author, Language string }
 
-func (s *Service) Preview(filename string, raw []byte) (model.Book, error) {
+func (s *Controller) Preview(filename string, raw []byte) (domain.Book, error) {
 	safe := security.SanitizeFilename(filename, "book")
 	kind, e := security.ValidateUpload(raw, safe, s.Config.MaxUploadMB*1024*1024, s.Config.MaxEPUBFiles, s.Config.MaxEPUBUnpackedMB*1024*1024)
 	if e != nil {
-		return model.Book{}, e
+		return domain.Book{}, e
 	}
 	return books.Parse(safe, kind, raw)
 }
 
-func DecodeOptions(raw string) (model.GenerationOptions, error) {
-	options := model.DefaultOptions()
+func DecodeOptions(raw string) (domain.GenerationOptions, error) {
+	options := domain.DefaultOptions()
 	if strings.TrimSpace(raw) == "" {
 		raw = "{}"
 	}
@@ -72,7 +67,7 @@ func DecodeOptions(raw string) (model.GenerationOptions, error) {
 	return options, nil
 }
 
-func (s *Service) CreateJob(filename string, raw []byte, options model.GenerationOptions, over Overrides, edits []EditedChapter) (string, error) {
+func (s *Controller) CreateJob(filename string, raw []byte, options domain.GenerationOptions, over Overrides, edits []EditedChapter) (string, error) {
 	if s.Config.TTSBackend != "local" && options.VoiceMode != "preset" {
 		return "", fmt.Errorf("API TTS 后端目前仅支持预设音色")
 	}
@@ -183,7 +178,7 @@ func (s *Service) CreateJob(filename string, raw []byte, options model.Generatio
 	return jobID, nil
 }
 
-func applyEdits(book *model.Book, edits []EditedChapter, language string, max int64) error {
+func applyEdits(book *domain.Book, edits []EditedChapter, language string, max int64) error {
 	if len(edits) != len(book.Chapters) {
 		return fmt.Errorf("编辑后的章节与原书不一致，请重新解析后再试")
 	}
@@ -209,7 +204,7 @@ func applyEdits(book *model.Book, edits []EditedChapter, language string, max in
 	}
 	return nil
 }
-func (s *Service) modelID(o model.GenerationOptions) string {
+func (s *Controller) modelID(o domain.GenerationOptions) string {
 	if s.Config.TTSBackend != "local" {
 		return "api:" + s.Config.TTSAPIModel
 	}
@@ -221,7 +216,7 @@ func (s *Service) modelID(o model.GenerationOptions) string {
 	}
 	return s.Config.TTSModelPreset
 }
-func (s *Service) generationFingerprint(o model.GenerationOptions) map[string]any {
+func (s *Controller) generationFingerprint(o domain.GenerationOptions) map[string]any {
 	model := s.modelID(o)
 	voice := map[string]any{"mode": "preset", "speaker": o.Speaker}
 	if o.VoiceMode == "design" {

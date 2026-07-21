@@ -68,7 +68,6 @@ server:
 task:
   default_quality: high
   max_retries: 4
-  pipeline_depth: 3
   worker_poll_seconds: 2.5
   aac_bitrate: 128k
   loudness_lufs: -16
@@ -115,7 +114,7 @@ asr:
 	if cfg.MaxUploadMB != 250 || cfg.MaxEPUBFiles != 200 || cfg.MaxEPUBUnpackedMB != 1024 {
 		t.Fatalf("limits: %+v", cfg)
 	}
-	if cfg.DefaultQuality != "high" || cfg.MaxRetries != 4 || cfg.PipelineDepth != 3 {
+	if cfg.DefaultQuality != "high" || cfg.MaxRetries != 4 {
 		t.Fatalf("task: %+v", cfg)
 	}
 	if cfg.AACBitrate != "128k" || cfg.LoudnessLUFS != -16 || cfg.TruePeakDB != -1.0 {
@@ -124,7 +123,7 @@ asr:
 	if cfg.WorkerPollSeconds != 2.5 {
 		t.Fatalf("poll: %+v", cfg)
 	}
-	if cfg.TTSBackend != "dashscope" || cfg.TTSDType != "bfloat16" || cfg.TTSAttention != "eager" {
+	if cfg.TTSBackend != "online" || cfg.TTSOnlineBackend != "dashscope" || cfg.TTSDType != "bfloat16" || cfg.TTSAttention != "eager" {
 		t.Fatalf("tts: %+v", cfg)
 	}
 	if cfg.TTSAPIURL != "https://example.com/v1" || cfg.TTSAPIModel != "gpt-x" || cfg.TTSAPITimeoutSeconds != 60 {
@@ -175,6 +174,7 @@ tts:
 	}
 	t.Setenv("AUDIOBOOK_SERVER_PORT", "9999")
 	t.Setenv("AUDIOBOOK_TTS_BACKEND", "openai")
+	t.Setenv("AUDIOBOOK_TTS_API_URL", "https://example.com/v1")
 
 	cfg, err := LoadFrom(path)
 	if err != nil {
@@ -183,8 +183,16 @@ tts:
 	if cfg.Port != 9999 {
 		t.Fatalf("port override: %d", cfg.Port)
 	}
-	if cfg.TTSBackend != "openai" {
+	if cfg.TTSBackend != "online" || cfg.TTSOnlineBackend != "openai" {
 		t.Fatalf("tts backend override: %q", cfg.TTSBackend)
+	}
+}
+
+func TestNormalizeLegacyASRBackend(t *testing.T) {
+	cfg := Config{ASRBackend: "dashscope"}
+	cfg.normalizeLegacyBackends()
+	if cfg.ASRBackend != "online" || cfg.ASROnlineBackend != "dashscope" {
+		t.Fatalf("asr backend = %q, provider = %q", cfg.ASRBackend, cfg.ASROnlineBackend)
 	}
 }
 
@@ -244,16 +252,16 @@ func TestWriteRoundTrip(t *testing.T) {
 	path := filepath.Join(dir, "out.yaml")
 	cfg := Config{
 		Host: "0.0.0.0", Port: 9100,
-		DataDir:      filepath.Join(dir, "data"),
-		StaticDir:    "frontend/dist",
-		ModelCache:   filepath.Join(dir, "models"),
-		MaxUploadMB:  123, MaxEPUBFiles: 456, MaxEPUBUnpackedMB: 789,
-		DefaultQuality: "fast", MaxRetries: 1, PipelineDepth: 4,
+		DataDir:     filepath.Join(dir, "data"),
+		StaticDir:   "frontend/dist",
+		ModelCache:  filepath.Join(dir, "models"),
+		MaxUploadMB: 123, MaxEPUBFiles: 456, MaxEPUBUnpackedMB: 789,
+		DefaultQuality: "fast", MaxRetries: 1,
 		WorkerPollSeconds: 0.5, AACBitrate: "64k", LoudnessLUFS: -20, TruePeakDB: -3,
-		TTSBackend: "openai", TTSModelPreset: "p", TTSModelClone: "c", TTSModelDesign: "d",
+		TTSBackend: "online", TTSOnlineBackend: "openai", TTSModelPreset: "p", TTSModelClone: "c", TTSModelDesign: "d",
 		TTSDevice: "cpu", TTSDType: "float32", TTSAttention: "sdpa",
-		TTSAPIURL: "u", TTSAPIModel: "m", TTSAPITimeoutSeconds: 30,
-		ASREnabled: true, ASRModel: "tiny", ASRModelMedium: "medium",
+		TTSAPIURL: "https://example.com/v1", TTSAPIModel: "m", TTSAPITimeoutSeconds: 30,
+		ASREnabled: true, ASRBackend: "local", ASRLocalURL: "http://127.0.0.1:8792", ASRModel: "tiny", ASRModelMedium: "medium",
 		ASRDevice: "cpu", ASRComputeType: "int8", ASRCPUThreads: 2,
 		ASRSmallBeamSize: 1, ASRMediumBeamSize: 2,
 		ASRAcceptSimilarity: 0.5, ASRShortPhoneticSimilarity: 0.6,

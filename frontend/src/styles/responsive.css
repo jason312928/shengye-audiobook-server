@@ -1,0 +1,42 @@
+@media (max-width: 980px) {
+  .app-shell { @apply grid-cols-[4.75rem_minmax(0,1fr)]; }
+  .sidebar { @apply px-3; }
+  .brand, .nav-item { @apply justify-center px-0; }
+  .brand > span:last-child, .nav-item span, .sidebar-foot-text, .privacy-dot { @apply hidden; }
+  .create-layout { @apply grid-cols-1; }
+  .editor-layout { @apply grid-cols-[13rem_minmax(0,1fr)]; }
+  .editor-summary { @apply static col-span-full; }
+  .task-head, .task-row { @apply grid-cols-[minmax(0,1fr)_6.5rem_minmax(8rem,.8fr)_1.25rem]; }
+  .task-head span:nth-child(4), .task-row .date-cell { @apply hidden; }
+}
+
+@media (max-width: 700px) {
+  .app-shell { @apply block pb-16; }
+  .sidebar { @apply fixed inset-x-0 bottom-0 top-auto h-16 border-r-0 border-t px-3 py-2 shadow-lg; }
+  .brand, .sidebar-foot { @apply hidden; }
+  .sidebar nav { @apply grid grid-cols-4; }
+  .nav-item { @apply h-12 flex-col gap-0 px-1 text-xs; }
+  .nav-item span { @apply block; }
+  .page { @apply px-4 py-7; }
+  .book-editor-page { @apply h-auto min-h-full overflow-y-auto px-4 py-5 pb-20; }
+  .book-editor-toolbar { @apply items-start flex-col; }
+  .book-editor-toolbar > div:last-child { @apply w-full justify-start; }
+  .book-editor-grid { @apply flex-none min-h-0; }
+  .book-editor-grid > .card { @apply min-h-80; }
+  .book-editor-grid textarea { @apply min-h-80; }
+  .page-header h1, .detail-title h1 { @apply text-2xl; }
+  .field-grid, .field-grid.three, .advanced-grid { @apply grid-cols-1; }
+  .editor-layout, .detail-grid { @apply grid-cols-1; }
+  .editor-summary { @apply static; }
+  .task-head { @apply hidden; }
+  .task-row { @apply grid-cols-[minmax(0,1fr)_auto] gap-2 px-1; }
+  .task-row > .status, .task-row > .progress-cell { @apply ml-11 justify-self-start; grid-column: 1; }
+  .task-row > svg { grid-column: 2; grid-row: 1 / 4; }
+  .metric-strip { @apply grid-cols-2; }
+  .review-card footer, .undo-banner, .review-pagination { @apply flex-col items-stretch; }
+  .settings-list > div { @apply grid-cols-1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

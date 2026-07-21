@@ -83,7 +83,7 @@ async function save() {
 </script>
 
 <template>
-  <div class="mx-auto max-w-7xl px-8 py-10 xl:px-12" style="animation: reveal .2s ease-out">
+  <div class="mx-auto max-w-7xl px-8 py-10 xl:px-12">
     <!-- Page Header -->
     <div class="mb-8 flex items-start justify-between gap-6 flex-wrap">
       <div>

@@ -135,7 +135,7 @@ onBeforeUnmount(() => { store.stopPolling(); });
           </div>
           <div class="alert alert-warning text-sm">
             <Icon name="alert" :size="16" />
-            <span>所有配置修改保存后会写入 <code class="badge badge-ghost badge-sm font-mono">config.yaml</code>，需重启 <code class="badge badge-ghost badge-sm font-mono">audiobook-api</code> 服务后生效。</span>
+            <span>模型与运行参数保存到现有 SQLite 数据库；<code class="badge badge-ghost badge-sm font-mono">config.yaml</code> 仅保留数据库位置和监听地址等启动参数。修改后需重启 <code class="badge badge-ghost badge-sm font-mono">audiobook-api</code>。</span>
           </div>
         </div>
       </div>

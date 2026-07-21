@@ -14,49 +14,10 @@ export const useRuntimeSettingsStore = defineStore("runtimeSettings", () => {
   const message = ref<{ tone: "ok" | "error"; text: string } | null>(null);
   let pollTimer: number | undefined;
 
-  const ttsBackend = computed(() => String(draft.value.tts_backend ?? "local"));
-  const asrBackend = computed(() => String(draft.value.asr_backend ?? "local"));
-  // Per-backend field visibility. TTS and ASR use the same
-  // pattern: local shows local-only fields, online shows online +
-  // generic-template fields. Auto shows everything that is wired
-  // for at least one path.
-  const ttsOnlineKeys = new Set([
-    "tts_api_url", "tts_api_key", "tts_api_model", "tts_api_timeout_seconds",
-    "tts_online_backend",
-    "tts_api_request_template", "tts_api_response_path", "tts_api_extra_headers",
-  ]);
-  const ttsLocalKeys = new Set([
-    "tts_model_preset", "tts_model_clone", "tts_model_design",
-    "tts_device", "tts_dtype", "tts_attention",
-    "tts_local_url", "tts_local_timeout_seconds", "tts_worker_count",
-  ]);
-  const asrOnlineKeys = new Set([
-    "asr_api_url", "asr_api_key", "asr_api_model", "asr_api_timeout_seconds",
-    "asr_online_backend",
-    "asr_api_request_template", "asr_api_response_path", "asr_api_extra_headers",
-  ]);
-  const asrLocalKeys = new Set([
-    "asr_model", "asr_model_medium", "asr_device", "asr_compute_type",
-    "asr_cpu_threads", "asr_small_beam_size", "asr_medium_beam_size",
-    "asr_local_url", "asr_local_timeout_seconds", "asr_worker_count",
-  ]);
-  const visibleFields = computed(() => {
-    const ttsMode = ttsBackend.value;
-    const asrMode = asrBackend.value;
-    return fields.value.filter((field) => {
-      if (field.key.startsWith("tts_")) {
-        if (ttsMode === "local") return !ttsOnlineKeys.has(field.key);
-        if (ttsMode === "online") return !ttsLocalKeys.has(field.key);
-        return true; // auto: show both halves
-      }
-      if (field.key.startsWith("asr_")) {
-        if (asrMode === "local") return !asrOnlineKeys.has(field.key);
-        if (asrMode === "online") return !asrLocalKeys.has(field.key);
-        return true;
-      }
-      return true;
-    });
-  });
+  // Provider/model routing now lives in the database-backed model catalogue.
+  // Runtime settings contains only advanced execution parameters, so every
+  // returned field is directly visible without backend-dependent filtering.
+  const visibleFields = computed(() => fields.value);
   const fieldsByGroup = computed(() => {
     const map = new Map<string, RuntimeField[]>();
     for (const field of visibleFields.value) {
@@ -184,7 +145,7 @@ export const useRuntimeSettingsStore = defineStore("runtimeSettings", () => {
       for (const key of dirtyKeys.value) values[key] = draft.value[key];
       const payload = await api.updateRuntimeSettings(values);
       applyPayload(payload);
-      message.value = { tone: "ok", text: `已保存 ${Object.keys(values).length} 项到 ${payload.config_path}，重启服务后生效。` };
+      message.value = { tone: "ok", text: `已将 ${Object.keys(values).length} 项运行参数保存到数据库，重启服务后生效。` };
     } catch (reason) {
       message.value = { tone: "error", text: reason instanceof Error ? reason.message : String(reason) };
     } finally {

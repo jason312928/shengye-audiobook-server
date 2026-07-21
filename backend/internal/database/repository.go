@@ -7,7 +7,7 @@ import (
 	"math"
 	"strings"
 
-	"audiobook/backend/internal/model"
+	"audiobook/backend/internal/domain"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -112,12 +112,12 @@ func (d *DB) CreateJob(in JobInput) error {
 }
 
 // ListJobs returns the most recent 100 jobs with their progress.
-func (d *DB) ListJobs() ([]model.JobSummary, error) {
+func (d *DB) ListJobs() ([]domain.JobSummary, error) {
 	var jobs []Job
 	if err := d.DB.Order("created_at DESC").Limit(100).Find(&jobs).Error; err != nil {
 		return nil, err
 	}
-	out := make([]model.JobSummary, 0, len(jobs))
+	out := make([]domain.JobSummary, 0, len(jobs))
 	for i := range jobs {
 		sum, err := d.summarise(&jobs[i])
 		if err != nil {
@@ -130,7 +130,7 @@ func (d *DB) ListJobs() ([]model.JobSummary, error) {
 
 // summarise pre-computes the per-job counters that the listing
 // endpoint surfaces (progress, realtime factor, current chapter).
-func (d *DB) summarise(j *Job) (model.JobSummary, error) {
+func (d *DB) summarise(j *Job) (domain.JobSummary, error) {
 	row := d.DB.Raw(`
 		SELECT
 			(SELECT count(*) FROM segments WHERE job_id = ?) AS total,
@@ -141,7 +141,7 @@ func (d *DB) summarise(j *Job) (model.JobSummary, error) {
 	var total, completed int
 	var current *string
 	if err := row.Scan(&total, &completed, &current); err != nil {
-		return model.JobSummary{}, err
+		return domain.JobSummary{}, err
 	}
 	progress := 0.0
 	if total > 0 {
@@ -152,7 +152,7 @@ func (d *DB) summarise(j *Job) (model.JobSummary, error) {
 		v := j.GenerationSeconds / j.GeneratedDurationSeconds
 		factor = &v
 	}
-	return model.JobSummary{
+	return domain.JobSummary{
 		ID: j.ID, Status: j.Status, Title: j.Title, Author: j.Author, Language: j.Language,
 		CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt, Progress: progress,
 		CompletedSegments: completed, TotalSegments: total,
@@ -163,20 +163,20 @@ func (d *DB) summarise(j *Job) (model.JobSummary, error) {
 
 // GetJob returns the full detail (chapters, outputs, recent events) of
 // a job plus the unfolded options.
-func (d *DB) GetJob(id string) (model.JobDetail, error) {
+func (d *DB) GetJob(id string) (domain.JobDetail, error) {
 	var j Job
 	err := d.DB.First(&j, "id = ?", id).Error
 	if IsNotFound(err) {
-		return model.JobDetail{}, ErrNotFound
+		return domain.JobDetail{}, ErrNotFound
 	}
 	if err != nil {
-		return model.JobDetail{}, err
+		return domain.JobDetail{}, err
 	}
 	sum, err := d.summarise(&j)
 	if err != nil {
-		return model.JobDetail{}, err
+		return domain.JobDetail{}, err
 	}
-	detail := model.JobDetail{
+	detail := domain.JobDetail{
 		JobSummary:     sum,
 		SourceFilename: j.SourceFilename,
 		Chapters:       []map[string]any{},
@@ -251,53 +251,6 @@ func (d *DB) GetJob(id string) (model.JobDetail, error) {
 		})
 	}
 	return detail, nil
-}
-
-// RequestAction implements the user-facing state machine (pause /
-// resume / cancel / retry) on the jobs table.
-func (d *DB) RequestAction(id, action string) (string, error) {
-	transitions := map[string]map[string]string{
-		"pause":  {"queued": "paused", "running": "pausing"},
-		"resume": {"paused": "queued"},
-		"cancel": {"queued": "cancelled", "paused": "cancelled", "running": "cancelling", "pausing": "cancelling"},
-		"retry":  {"failed": "queued", "cancelled": "queued"},
-	}
-	var state string
-	var target string
-	err := d.DB.Transaction(func(tx *gorm.DB) error {
-		var j Job
-		if e := tx.First(&j, "id = ?", id).Error; IsNotFound(e) {
-			return ErrNotFound
-		} else if e != nil {
-			return e
-		}
-		state = j.Status
-		t, ok := transitions[action][state]
-		if !ok {
-			return fmt.Errorf("%w: 任务状态 %s 不能执行 %s", ErrConflict, state, action)
-		}
-		target = t
-		retry := 0
-		if action == "retry" {
-			retry = 1
-		}
-		ts := now()
-		if e := tx.Model(&Job{}).Where("id = ?", id).Updates(map[string]any{
-			"status": target, "error": nil, "updated_at": ts, "retry_count": gorm.Expr("retry_count + ?", retry),
-		}).Error; e != nil {
-			return e
-		}
-		if action == "retry" {
-			if e := tx.Model(&Segment{}).Where("job_id = ? AND status IN ?", id, []string{"failed", "needs_review"}).Updates(map[string]any{
-				"status": "pending", "error": nil, "updated_at": ts,
-			}).Error; e != nil {
-				return e
-			}
-		}
-		ev := Event{JobID: ptr(id), Level: "info", Category: "job", Message: "已请求操作：" + action, CreatedAt: ts}
-		return tx.Create(&ev).Error
-	})
-	return target, err
 }
 
 // DeleteJob removes a job row and returns its work_dir so the HTTP
@@ -400,97 +353,6 @@ func (d *DB) ReviewSegments(jobID string, page, pageSize int, viewName string) (
 	}, nil
 }
 
-// RegenerateSegment rewinds a segment to `pending` and clears every
-// derived field. Returns the owning job id.
-func (d *DB) RegenerateSegment(id, text, hash string) (string, error) {
-	var jobID string
-	err := d.DB.Transaction(func(tx *gorm.DB) error {
-		var s Segment
-		if e := tx.First(&s, "id = ?", id).Error; IsNotFound(e) {
-			return ErrNotFound
-		} else if e != nil {
-			return e
-		}
-		jobID = s.JobID
-		ts := now()
-		if e := tx.Model(&Segment{}).Where("id = ?", id).Updates(map[string]any{
-			"model_text": text, "input_hash": hash, "status": "pending", "attempts": 0, "error": nil,
-			"audio_path": nil, "duration_seconds": 0, "generation_seconds": 0,
-			"validation_json": nil, "asr_text": nil, "similarity": nil, "updated_at": ts,
-		}).Error; e != nil {
-			return e
-		}
-		if e := tx.Exec(`UPDATE jobs SET status='queued', error=NULL, finished_at=NULL, updated_at=?,
-			generated_duration_seconds = (SELECT coalesce(sum(duration_seconds),0) FROM segments WHERE job_id=? AND status IN ('completed','accepted')),
-			generation_seconds        = (SELECT coalesce(sum(generation_seconds),0) FROM segments WHERE job_id=? AND status IN ('completed','accepted'))
-			WHERE id=?`, ts, jobID, jobID, jobID).Error; e != nil {
-			return e
-		}
-		return tx.Where("job_id = ?", jobID).Delete(&Output{}).Error
-	})
-	return jobID, err
-}
-
-// AcceptSegment marks a segment accepted. The caller (controller) is
-// responsible for enqueueing the assemble task afterwards.
-func (d *DB) AcceptSegment(id string) (string, error) {
-	var jobID string
-	err := d.DB.Transaction(func(tx *gorm.DB) error {
-		var s Segment
-		if e := tx.First(&s, "id = ?", id).Error; IsNotFound(e) {
-			return ErrNotFound
-		} else if e != nil {
-			return e
-		}
-		if s.AudioPath == nil || *s.AudioPath == "" {
-			return fmt.Errorf("%w: 当前片段没有可接受的音频", ErrConflict)
-		}
-		jobID = s.JobID
-		ts := now()
-		if e := tx.Model(&Segment{}).Where("id = ?", id).Updates(map[string]any{
-			"status": "accepted", "error": nil, "updated_at": ts,
-		}).Error; e != nil {
-			return e
-		}
-		return tx.Model(&Job{}).Where("id = ?", jobID).Updates(map[string]any{
-			"status": "queued", "error": nil, "finished_at": nil, "updated_at": ts,
-		}).Error
-	})
-	return jobID, err
-}
-
-// ReopenSegment reverses an accepted segment back to needs_review.
-func (d *DB) ReopenSegment(id string) (string, error) {
-	var jobID string
-	err := d.DB.Transaction(func(tx *gorm.DB) error {
-		var s Segment
-		if e := tx.First(&s, "id = ?", id).Error; IsNotFound(e) {
-			return ErrNotFound
-		} else if e != nil {
-			return e
-		}
-		if s.Status != "accepted" {
-			return fmt.Errorf("%w: 只有已人工接受的片段可以撤销", ErrConflict)
-		}
-		jobID = s.JobID
-		ts := now()
-		errMsg := "已撤销人工接受；可试听、修改或重新生成"
-		if e := tx.Model(&Segment{}).Where("id = ?", id).Updates(map[string]any{
-			"status": "needs_review", "error": errMsg, "updated_at": ts,
-		}).Error; e != nil {
-			return e
-		}
-		jobErr := "有片段撤销了人工接受，需要重新处理"
-		if e := tx.Model(&Job{}).Where("id = ?", jobID).Updates(map[string]any{
-			"status": "failed", "error": jobErr, "updated_at": ts, "finished_at": ts,
-		}).Error; e != nil {
-			return e
-		}
-		return tx.Where("job_id = ?", jobID).Delete(&Output{}).Error
-	})
-	return jobID, err
-}
-
 // ListVoices returns every persisted voice, ordered newest-first.
 func (d *DB) ListVoices() ([]map[string]any, error) {
 	var vs []Voice
@@ -573,9 +435,8 @@ func (d *DB) DeleteVoice(id string) (string, error) {
 	return audio, err
 }
 
-// SegmentPatch is the driver-facing PATCH payload: every field is
-// optional except Status, which the FSM has already validated by the
-// time we reach the database layer.
+// SegmentPatch is the worker-facing PATCH payload. Every field is optional
+// except Status; the database layer remains the final lifecycle guard.
 type SegmentPatch struct {
 	Status            string
 	AudioPath         *string
@@ -587,40 +448,70 @@ type SegmentPatch struct {
 	Error             *string
 }
 
-// PatchSegment applies a SegmentPatch in a single UPDATE. The Status
-// field is required and the caller MUST have validated the FSM
-// transition beforehand.
+// PatchSegment applies a SegmentPatch and refreshes the owning job's
+// aggregate timings in one transaction.
 func (d *DB) PatchSegment(id string, p SegmentPatch) error {
-	sets := map[string]any{"status": p.Status, "updated_at": now()}
-	if p.AudioPath != nil {
-		sets["audio_path"] = *p.AudioPath
+	if p.Status == "" {
+		return fmt.Errorf("segment status is required")
 	}
-	if p.DurationSeconds != nil {
-		sets["duration_seconds"] = *p.DurationSeconds
-	}
-	if p.GenerationSeconds != nil {
-		sets["generation_seconds"] = *p.GenerationSeconds
-	}
-	if p.Validation != nil {
-		sets["validation_json"] = string(p.Validation)
-	}
-	if p.AsrText != nil {
-		sets["asr_text"] = *p.AsrText
-	}
-	if p.Similarity != nil {
-		sets["similarity"] = *p.Similarity
-	}
-	if p.Error != nil {
-		sets["error"] = *p.Error
-	}
-	res := d.DB.Model(&Segment{}).Where("id = ?", id).Updates(sets)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return d.DB.Transaction(func(tx *gorm.DB) error {
+		var current Segment
+		if err := tx.Select("id", "job_id", "status").First(&current, "id = ?", id).Error; err != nil {
+			if IsNotFound(err) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if err := domain.ApplySegmentTransition(domain.SegmentStatus(current.Status), domain.SegmentStatus(p.Status)); err != nil {
+			return fmt.Errorf("%w: %v", ErrConflict, err)
+		}
+		sets := map[string]any{"status": p.Status, "updated_at": now()}
+		if p.AudioPath != nil {
+			sets["audio_path"] = *p.AudioPath
+		}
+		if p.DurationSeconds != nil {
+			sets["duration_seconds"] = *p.DurationSeconds
+		}
+		if p.GenerationSeconds != nil {
+			sets["generation_seconds"] = *p.GenerationSeconds
+		}
+		if p.Validation != nil {
+			sets["validation_json"] = string(p.Validation)
+		}
+		if p.AsrText != nil {
+			sets["asr_text"] = *p.AsrText
+		}
+		if p.Similarity != nil {
+			sets["similarity"] = *p.Similarity
+		}
+		if p.Error != nil {
+			sets["error"] = *p.Error
+		}
+		if err := tx.Model(&Segment{}).Where("id = ?", id).Updates(sets).Error; err != nil {
+			return err
+		}
+		return refreshJobAggregates(tx, current.JobID)
+	})
+}
+
+// RefreshJobAggregates recalculates derived job timing fields after a direct
+// segment workflow update such as regenerate/accept/reopen.
+func (d *DB) RefreshJobAggregates(jobID string) error {
+	return refreshJobAggregates(d.DB, jobID)
+}
+
+func refreshJobAggregates(tx *gorm.DB, jobID string) error {
+	return tx.Model(&Job{}).Where("id = ?", jobID).Updates(map[string]any{
+		"generated_duration_seconds": gorm.Expr(`COALESCE((
+			SELECT SUM(duration_seconds) FROM segments
+			WHERE job_id = ? AND status IN (?, ?)
+		), 0)`, jobID, string(domain.SegmentCompleted), string(domain.SegmentAccepted)),
+		"generation_seconds": gorm.Expr(`COALESCE((
+			SELECT SUM(generation_seconds) FROM segments
+			WHERE job_id = ? AND status IN (?, ?)
+		), 0)`, jobID, string(domain.SegmentCompleted), string(domain.SegmentAccepted)),
+		"updated_at": now(),
+	}).Error
 }
 
 // AddOutput records (or replaces) an output (m4a/m4b) for a job.
@@ -673,10 +564,10 @@ func (d *DB) AddOutput(jobID string, output map[string]any) error {
 func (d *DB) CompleteChapters(jobID string, chapters []map[string]any) error {
 	return d.DB.Transaction(func(tx *gorm.DB) error {
 		for _, item := range chapters {
-			pos, _ := item["position"].(float64)
+			pos := intFrom(item, "position")
 			if err := tx.Exec(
 				`UPDATE chapters SET status='completed', output_path=?, duration_seconds=? WHERE job_id=? AND position=?`,
-				strFrom(item, "path"), floatFrom(item, "duration_seconds"), jobID, int(pos),
+				strFrom(item, "path"), floatFrom(item, "duration_seconds"), jobID, pos,
 			).Error; err != nil {
 				return err
 			}

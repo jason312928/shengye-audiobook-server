@@ -21,7 +21,8 @@ const error = ref<string | null>(null);
 const saved = ref(false);
 
 const activeChapter = computed(() => chapters.value[activeChapterIndex.value]);
-const totalChars = computed(() => chapters.value.filter((c) => c.included).reduce((t, c) => t + c.text.length, 0));
+const includedChapters = computed(() => chapters.value.filter((c) => c.included));
+const totalChars = computed(() => includedChapters.value.reduce((t, c) => t + c.text.length, 0));
 
 function selectAll() { for (const c of chapters.value) c.included = true; }
 function deselectAll() { for (const c of chapters.value) c.included = false; }
@@ -41,7 +42,7 @@ onMounted(async () => {
   }
 });
 
-async function save() {
+async function save(): Promise<boolean> {
   saving.value = true;
   error.value = null;
   saved.value = false;
@@ -58,15 +59,23 @@ async function save() {
     });
     saved.value = true;
     setTimeout(() => { saved.value = false; }, 2500);
+    return true;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
     saving.value = false;
   }
+  return false;
 }
 
-function createTask() {
-  void router.push({ name: routeNames.create, params: { bookId: props.id } });
+async function createTask() {
+  if (includedChapters.value.length === 0) {
+    error.value = "请先勾选至少一个要生成的章节";
+    return;
+  }
+  if (await save()) {
+    await router.push({ name: routeNames.create, params: { bookId: props.id } });
+  }
 }
 </script>
 
@@ -99,8 +108,8 @@ function createTask() {
         <button class="btn btn-sm glass-action gap-1.5" :disabled="saving" @click="save">
           <Icon :name="saving ? 'activity' : 'disk'" :size="15" />保存
         </button>
-        <button class="btn btn-primary btn-sm glass-action gap-1.5" @click="createTask">
-          <Icon name="add" :size="15" />新建任务
+        <button class="btn btn-primary btn-sm glass-action gap-1.5" :disabled="saving || includedChapters.length === 0" @click="createTask">
+          <Icon name="add" :size="15" />保存并创建任务
         </button>
       </div>
     </div>
@@ -205,8 +214,8 @@ function createTask() {
           <div class="card-body gap-3 p-4">
             <h3 class="card-title text-sm">概览</h3>
             <div class="flex items-center justify-between text-xs">
-              <span class="text-base-content/60">章节</span>
-              <span class="font-semibold">{{ chapters.length }}</span>
+              <span class="text-base-content/60">本次生成</span>
+              <span class="font-semibold">{{ includedChapters.length }} / {{ chapters.length }} 章</span>
             </div>
             <div class="flex items-center justify-between text-xs">
               <span class="text-base-content/60">总字数</span>

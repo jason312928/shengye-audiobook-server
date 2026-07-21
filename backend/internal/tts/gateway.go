@@ -1,22 +1,18 @@
 package tts
 
 import (
-	"bytes"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
-	"audiobook/backend/internal/httptpl"
+	"audiobook/backend/internal/gateway"
 )
 
-// genericDispatcher implements the user-defined third-party HTTP
-// template engine. It mirrors asr.OnlineDispatcher so the two
-// generic providers stay in lock-step: same placeholder set, same
-// JSONPath response extraction, same extra-header rules.
+// gatewayDispatcher adapts the shared third-party HTTP gateway to TTS while
+// keeping audio decoding in the TTS domain.
 //
 // The dispatcher is selected when cfg.TTSOnlineBackend == "generic".
 // It expects three user-supplied fields:
@@ -35,49 +31,33 @@ import (
 //	                       assembler will pass them through ffmpeg
 //	                       like every other backend.
 //	api_extra_headers    — newline-separated "K: V" pairs.
-type genericDispatcher struct {
-	apiURL       string
-	apiKey       string
-	apiModel     string
-	requestTpl   string
-	responsePath string
-	extraHeaders string
-	http         *http.Client
+type gatewayDispatcher struct {
+	apiModel string
+	apiKey   string
+	gateway  *gateway.TemplateClient
+	http     *http.Client
 }
 
-// newGenericDispatcher builds a genericDispatcher from config. The
+// newGatewayDispatcher builds a gateway-backed TTS dispatcher. The
 // caller (OnlineDispatcher) is responsible for picking the right
 // implementation based on the configured backend.
-func newGenericDispatcher(apiURL, apiKey, model, requestTpl, responsePath, extraHeaders string, timeout time.Duration) *genericDispatcher {
+func newGatewayDispatcher(apiURL, apiKey, model, requestTpl, responsePath, extraHeaders string, timeout time.Duration) *gatewayDispatcher {
 	if timeout <= 0 {
 		timeout = 120 * time.Second
 	}
-	return &genericDispatcher{
-		apiURL:       apiURL,
-		apiKey:       apiKey,
-		apiModel:     model,
-		requestTpl:   requestTpl,
-		responsePath: responsePath,
-		extraHeaders: extraHeaders,
-		http:         &http.Client{Timeout: timeout},
-	}
+	httpClient := &http.Client{Timeout: timeout}
+	return &gatewayDispatcher{apiModel: model, apiKey: apiKey, http: httpClient, gateway: gateway.NewTemplateClient(gateway.Config{
+		URL: apiURL, APIKey: apiKey, RequestTemplate: requestTpl,
+		ResponsePath: responsePath, ExtraHeaders: extraHeaders, HTTPClient: httpClient,
+	})}
 }
 
 // Render implements the Dispatcher interface. Both clone / design
 // (voice_mode != "preset") and preset flows share the same code
 // path because the request template already encodes the variables
 // the user wants.
-func (d *genericDispatcher) Render(req Request) (Result, error) {
-	if d.apiURL == "" {
-		return Result{}, fmt.Errorf("generic 在线 TTS 未配置 api_url")
-	}
-	if d.requestTpl == "" {
-		return Result{}, fmt.Errorf("generic 在线 TTS 未配置请求体模板 (api_request_template)")
-	}
-	if d.responsePath == "" {
-		return Result{}, fmt.Errorf("generic 在线 TTS 未配置响应字段路径 (api_response_path)，例如 $.audio_b64 或 $.audio_url")
-	}
-	vars := httptpl.Vars{
+func (d *gatewayDispatcher) Render(req Request) (Result, error) {
+	vars := gateway.Variables{
 		"text":           req.Text,
 		"speaker":        req.Speaker,
 		"voice_mode":     req.VoiceMode,
@@ -101,48 +81,11 @@ func (d *genericDispatcher) Render(req Request) (Result, error) {
 	if req.RepetitionPenalty != nil {
 		vars["repetition_penalty"] = *req.RepetitionPenalty
 	}
-	body := httptpl.Render(d.requestTpl, vars)
-	if !json.Valid([]byte(body)) {
-		return Result{}, fmt.Errorf("generic 在线 TTS 请求体不是合法 JSON：请检查 api_request_template")
-	}
-	httpReq, err := http.NewRequest("POST", d.apiURL, bytes.NewReader([]byte(body)))
+	field, err := d.gateway.Call(vars)
 	if err != nil {
-		return Result{}, err
+		return Result{}, fmt.Errorf("generic 在线 TTS：%w", err)
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
-	if d.apiKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+d.apiKey)
-	}
-	for _, line := range strings.Split(d.extraHeaders, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		idx := strings.Index(line, ":")
-		if idx < 0 {
-			continue
-		}
-		httpReq.Header.Set(strings.TrimSpace(line[:idx]), strings.TrimSpace(line[idx+1:]))
-	}
-	resp, err := d.http.Do(httpReq)
-	if err != nil {
-		return Result{}, fmt.Errorf("generic 在线 TTS 请求失败: %w", err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 400 {
-		detail := strings.TrimSpace(string(raw))
-		if len(detail) > 2000 {
-			detail = detail[:2000]
-		}
-		return Result{}, fmt.Errorf("generic 在线 TTS 返回 HTTP %d：%s", resp.StatusCode, detail)
-	}
-	field := httptpl.Extract(raw, d.responsePath)
-	if field == "" {
-		return Result{}, fmt.Errorf("generic 在线 TTS 响应中未找到 %s，请检查 api_response_path 与服务返回", d.responsePath)
-	}
-	audio, isURL, err := decodeAudioField(field, d.apiURL)
+	audio, isURL, err := decodeAudioField(field, "")
 	if err != nil {
 		return Result{}, err
 	}

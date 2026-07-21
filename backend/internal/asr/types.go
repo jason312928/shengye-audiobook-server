@@ -4,9 +4,8 @@
 //
 //   - types.go      → Request / Result / Dispatcher / Queue / Repo
 //   - local.go      → LocalDispatcher → local faster-whisper server
-//   - online.go     → OnlineDispatcher → third-party HTTP templates
-//   - generic.go    → generic template engine (shared with tts via
-//                     internal/httptpl)
+//   - online.go     → OnlineDispatcher → OpenAI / DashScope / generic
+//   - gateway       → shared third-party JSON HTTP adapter
 //   - worker.go     → worker goroutine that drains validate tasks
 //   - assess.go     → character/phonetic similarity assessment
 //
@@ -15,6 +14,11 @@
 // online provider is unreachable.
 package asr
 
+import (
+	"audiobook/backend/internal/database"
+	"audiobook/backend/internal/queue"
+)
+
 // Mode is the configured ASR backend, mirroring tts.Mode.
 type Mode string
 
@@ -22,11 +26,8 @@ const (
 	// ModeLocal dispatches to the local Python faster-whisper
 	// server. The server URL is in config.ASRLocalURL.
 	ModeLocal Mode = "local"
-	// ModeOnline dispatches to a third-party HTTP ASR provider via
-	// the generic template engine. No first-party provider
-	// (openai / dashscope) is implemented here yet; users supply
-	// their own request body template and response JSONPath so
-	// any OpenAI-Whisper-compatible gateway works out of the box.
+	// ModeOnline dispatches to OpenAI, DashScope, or a third-party
+	// provider through the generic template engine.
 	ModeOnline Mode = "online"
 	// ModeAuto tries online first and falls back to local on
 	// retriable errors.
@@ -58,20 +59,15 @@ type TranscribeResult struct {
 // Queue mirrors tts.Queue without sharing the type so asr stays a
 // leaf package.
 type Queue interface {
-	ClaimTask(kind, driverID string) (Task, error)
+	ClaimTask(kind, workerID string) (Task, error)
+	RenewTaskLease(id, workerID string) error
 	CompleteTask(id string) error
-	FailTask(id, reason string, retry bool) error
+	FailTask(id, reason string, retry bool) (bool, error)
 }
 
 // Task is the small subset of database.Task the worker consumes. It
 // avoids an import cycle in tests.
-type Task struct {
-	ID        string
-	JobID     string
-	Kind      string
-	SubjectID string
-	Payload   map[string]any
-}
+type Task = queue.Task
 
 // SegmentRepository abstracts the segment + event writes the
 // worker performs. The production binding is *database.DB; tests
@@ -84,13 +80,4 @@ type SegmentRepository interface {
 
 // SegmentPatch mirrors database.SegmentPatch but is local to this
 // package to keep the import graph clean.
-type SegmentPatch struct {
-	Status            string
-	AudioPath         *string
-	DurationSeconds   *float64
-	GenerationSeconds *float64
-	Validation        []byte
-	AsrText           *string
-	Similarity        *float64
-	Error             *string
-}
+type SegmentPatch = database.SegmentPatch

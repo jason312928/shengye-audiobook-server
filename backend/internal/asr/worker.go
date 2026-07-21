@@ -11,12 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"sync"
 	"time"
 
 	"audiobook/backend/internal/config"
 	"audiobook/backend/internal/database"
+	"audiobook/backend/internal/domain"
 	"audiobook/backend/internal/queue"
+	"audiobook/backend/internal/taskruntime"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -30,18 +31,23 @@ type Assessor func(modelText, transcript, language string) Assessment
 // Assessment is the result of comparing the source text to the ASR
 // transcript.
 type Assessment struct {
-	Passed               bool    `json:"passed"`
-	CharacterSimilarity  float64 `json:"character_similarity"`
-	PhoneticSimilarity   float64 `json:"phonetic_similarity"`
-	EffectiveSimilarity  float64 `json:"effective_similarity"`
-	Reason               string  `json:"reason,omitempty"`
+	Passed              bool    `json:"passed"`
+	CharacterSimilarity float64 `json:"character_similarity"`
+	PhoneticSimilarity  float64 `json:"phonetic_similarity"`
+	EffectiveSimilarity float64 `json:"effective_similarity"`
+	Reason              string  `json:"reason,omitempty"`
 }
 
 // Options wires the worker up.
 type Options struct {
-	Cfg           config.Config
-	Queue         *queue.Manager
-	DB            *database.DB
+	Cfg      config.Config
+	Queue    *queue.Manager
+	DB       *database.DB
+	Workflow interface {
+		ValidationCompleted(jobID, segmentID, taskID, modelName, language string, passed bool) error
+		SettleControl(jobID string) error
+		TaskFailed(jobID, segmentID, reason string) error
+	}
 	Local         Dispatcher
 	Online        Dispatcher
 	Log           *zap.Logger
@@ -54,8 +60,7 @@ type Options struct {
 // Worker is the long-lived goroutine.
 type Worker struct {
 	opts   Options
-	wg     sync.WaitGroup
-	cancel context.CancelFunc
+	runner *taskruntime.Runner
 }
 
 // Start spawns the worker goroutine.
@@ -73,51 +78,26 @@ func Start(opts Options) *Worker {
 		opts.ShortPhoneSim = 0.88
 	}
 	w := &Worker{opts: opts}
-	ctx, cancel := context.WithCancel(context.Background())
-	w.cancel = cancel
-	w.wg.Add(1)
-	go w.run(ctx)
+	w.runner = taskruntime.Start(taskruntime.Options{
+		Name: "ASR", Log: opts.Log,
+		PollInterval: time.Duration(opts.PollMS) * time.Millisecond,
+		Tick: func(ctx context.Context) (bool, error) {
+			return w.tick(ctx, opts.Queue, opts.DB)
+		},
+	})
 	return w
 }
 
 // Stop signals the worker to exit.
 func (w *Worker) Stop() {
-	if w.cancel != nil {
-		w.cancel()
-	}
-	w.wg.Wait()
-}
-
-func (w *Worker) run(ctx context.Context) {
-	defer w.wg.Done()
-	rq := &runtimeQueue{m: w.opts.Queue}
-	rr := &runtimeRepo{db: w.opts.DB}
-	w.opts.Log.Info("ASR worker started", zap.String("id", w.opts.WorkerID), zap.String("mode", w.opts.Cfg.ASRBackend))
-	ticker := time.NewTicker(time.Duration(w.opts.PollMS) * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-		}
-		worked, err := w.tick(ctx, rq, rr)
-		if err != nil {
-			w.opts.Log.Warn("ASR tick error", zap.Error(err))
-		}
-		if !worked {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
+	if w.runner != nil {
+		w.runner.Stop()
 	}
 }
 
 func (w *Worker) tick(ctx context.Context, rq Queue, rr SegmentRepository) (bool, error) {
 	// Try small first, then medium, so quality mode gets the chance
-	// to short-circuit on the fast model.
+	// to short-circuit on the fast domain.
 	for _, kind := range []string{database.TaskKindValidateSmall, database.TaskKindValidateMed} {
 		task, err := rq.ClaimTask(kind, w.opts.WorkerID)
 		if err != nil {
@@ -126,17 +106,42 @@ func (w *Worker) tick(ctx context.Context, rq Queue, rr SegmentRepository) (bool
 			}
 			return false, err
 		}
-		if err := w.processOne(task, rq, rr); err != nil {
-			w.opts.Log.Warn("ASR task failed", zap.String("task", task.ID), zap.Error(err))
-			_ = rq.FailTask(task.ID, err.Error(), true)
+		stopLease := taskruntime.KeepAlive(ctx, time.Duration(database.TaskLeaseSeconds/3)*time.Second,
+			func() error { return rq.RenewTaskLease(task.ID, w.opts.WorkerID) }, w.opts.Log)
+		processErr := w.processOne(task, rq, rr)
+		stopLease()
+		var bookkeepingErr error
+		if processErr != nil {
+			w.opts.Log.Warn("ASR task failed", zap.String("task", task.ID), zap.Error(processErr))
+			retrying, failErr := rq.FailTask(task.ID, processErr.Error(), true)
+			if failErr != nil {
+				bookkeepingErr = fmt.Errorf("record ASR task failure: %w", failErr)
+			} else if retrying {
+				reason := processErr.Error()
+				if err := rr.PatchSegment(task.SubjectID, SegmentPatch{
+					Status: string(domain.SegmentCompleted), Error: &reason,
+				}); err != nil {
+					bookkeepingErr = fmt.Errorf("reset segment for ASR retry: %w", err)
+				}
+			} else if !retrying && w.opts.Workflow != nil {
+				if err := w.opts.Workflow.TaskFailed(task.JobID, task.SubjectID, processErr.Error()); err != nil {
+					bookkeepingErr = fmt.Errorf("record terminal ASR failure: %w", err)
+				}
+			}
 		}
-		return true, nil
+		if w.opts.Workflow != nil {
+			if err := w.opts.Workflow.SettleControl(task.JobID); err != nil {
+				bookkeepingErr = errors.Join(bookkeepingErr, fmt.Errorf("settle job control: %w", err))
+			}
+		}
+		return true, bookkeepingErr
 	}
 	return false, nil
 }
 
 func (w *Worker) processOne(task Task, rq Queue, rr SegmentRepository) error {
-	segID, _ := task.Payload["segment_id"].(string)
+	payload := task.Payload()
+	segID, _ := payload["segment_id"].(string)
 	if segID == "" {
 		segID = task.SubjectID
 	}
@@ -155,20 +160,16 @@ func (w *Worker) processOne(task Task, rq Queue, rr SegmentRepository) error {
 	if err != nil {
 		return fmt.Errorf("读取音频失败: %w", err)
 	}
-	// language is derived from the model text's language; the server falls back to "auto"
-	language := "zh"
+	language, _ := payload["language"].(string)
+	if language == "" {
+		language = "auto"
+	}
 	model := "small"
 	if task.Kind == database.TaskKindValidateMed {
 		model = "medium"
 	}
 
-	// Pick a dispatcher based on the configured backend, mirroring
-	// tts.Worker.dispatch(). Auto mode tries online first.
-	dispatcher, err := w.pickDispatcher(model)
-	if err != nil {
-		return err
-	}
-	transcript, err := dispatcher.Transcribe(audio, language, model)
+	transcript, dispatcher, err := w.transcribe(audio, language, model)
 	if err != nil {
 		_ = rr.Event(&task.JobID, fmt.Sprintf("ASR %s 失败：%s", model, err.Error()), "warning", "quality", nil)
 		return err
@@ -184,7 +185,8 @@ func (w *Worker) processOne(task Task, rq Queue, rr SegmentRepository) error {
 	}
 	mergeKey := "asr_" + model
 	merged[mergeKey] = map[string]any{
-		"model":      model,
+		"model":      transcript.Model,
+		"model_kind": model,
 		"text":       transcript.Text,
 		"passed":     assessment.Passed,
 		"character":  assessment.CharacterSimilarity,
@@ -199,12 +201,17 @@ func (w *Worker) processOne(task Task, rq Queue, rr SegmentRepository) error {
 	sim := assessment.EffectiveSimilarity
 	asrText := transcript.Text
 	if err := rr.PatchSegment(segID, SegmentPatch{
-		Status:     string("completed"),
+		Status:     string(domain.SegmentCompleted),
 		Validation: raw,
 		AsrText:    &asrText,
 		Similarity: &sim,
 	}); err != nil {
 		return err
+	}
+	if w.opts.Workflow != nil {
+		if err := w.opts.Workflow.ValidationCompleted(task.JobID, segID, task.ID, model, language, assessment.Passed); err != nil {
+			return fmt.Errorf("推进校验流水线失败: %w", err)
+		}
 	}
 	if err := rq.CompleteTask(task.ID); err != nil {
 		return err
@@ -212,11 +219,26 @@ func (w *Worker) processOne(task Task, rq Queue, rr SegmentRepository) error {
 	_ = rr.Event(&task.JobID, fmt.Sprintf("片段 %s ASR %s 校验 %s（%.3f）", segID, model, outcomeLabel(assessment.Passed), assessment.EffectiveSimilarity),
 		eventLevel(assessment.Passed), "quality", map[string]any{
 			"task":       task.ID,
-			"model":      model,
+			"model":      transcript.Model,
+			"model_kind": model,
 			"similarity": assessment.EffectiveSimilarity,
 			"backend":    dispatcher.Kind(),
 		})
 	return nil
+}
+
+func (w *Worker) transcribe(audio []byte, language, model string) (TranscribeResult, Dispatcher, error) {
+	dispatcher, err := w.pickDispatcher(model)
+	if err != nil {
+		return TranscribeResult{}, nil, err
+	}
+	result, err := dispatcher.Transcribe(audio, language, model)
+	if err != nil && w.opts.Cfg.ASRBackend == string(ModeAuto) && dispatcher == w.opts.Online && w.opts.Local != nil {
+		w.opts.Log.Warn("online ASR failed, falling back to local", zap.Error(err))
+		dispatcher = w.opts.Local
+		result, err = dispatcher.Transcribe(audio, language, model)
+	}
+	return result, dispatcher, err
 }
 
 // pickDispatcher selects which Dispatcher to use for a task based on
@@ -266,42 +288,4 @@ func eventLevel(passed bool) string {
 		return "info"
 	}
 	return "warning"
-}
-
-// ── runtime adapters ─────────────────────────────────────────────────
-
-type runtimeQueue struct{ m *queue.Manager }
-
-func (q *runtimeQueue) ClaimTask(kind, driverID string) (Task, error) {
-	row, err := q.m.ClaimTask(kind, driverID)
-	if err != nil {
-		return Task{}, err
-	}
-	return Task{
-		ID: row.ID, JobID: row.JobID, Kind: row.Kind,
-		SubjectID: row.SubjectID, Payload: row.Payload(),
-	}, nil
-}
-func (q *runtimeQueue) CompleteTask(id string) error { return q.m.CompleteTask(id) }
-func (q *runtimeQueue) FailTask(id, reason string, retry bool) error {
-	return q.m.FailTask(id, reason, retry)
-}
-
-type runtimeRepo struct{ db *database.DB }
-
-func (r *runtimeRepo) GetSegment(id string) (map[string]any, error) { return r.db.GetSegment(id) }
-func (r *runtimeRepo) PatchSegment(id string, p SegmentPatch) error {
-	return r.db.PatchSegment(id, database.SegmentPatch{
-		Status:            p.Status,
-		AudioPath:         p.AudioPath,
-		DurationSeconds:   p.DurationSeconds,
-		GenerationSeconds: p.GenerationSeconds,
-		Validation:        p.Validation,
-		AsrText:           p.AsrText,
-		Similarity:        p.Similarity,
-		Error:             p.Error,
-	})
-}
-func (r *runtimeRepo) Event(jobID *string, message, level, category string, data any) error {
-	return r.db.Event(jobID, message, level, category, data)
 }

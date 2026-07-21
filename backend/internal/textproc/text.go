@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"audiobook/backend/internal/model"
+	"audiobook/backend/internal/domain"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -232,13 +232,13 @@ func splitOversized(s string, maximum int) []string {
 	return out
 }
 
-func Segment(text string, target, maximum, sentencePause, paragraphPause int) []model.SegmentDraft {
+func Segment(text string, target, maximum, sentencePause, paragraphPause int) []domain.SegmentDraft {
 	parts := paragraphBreak.Split(text, -1)
-	result := []model.SegmentDraft{}
+	result := []domain.SegmentDraft{}
 	current := ""
 	flush := func(pause int) {
 		if strings.TrimSpace(current) != "" {
-			result = append(result, model.SegmentDraft{Position: len(result), Text: strings.TrimSpace(current), PauseAfterMS: pause})
+			result = append(result, domain.SegmentDraft{Position: len(result), Text: strings.TrimSpace(current), PauseAfterMS: pause})
 			current = ""
 		}
 	}

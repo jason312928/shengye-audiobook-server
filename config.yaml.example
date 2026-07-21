@@ -1,147 +1,18 @@
-# =============================================================================
-#  Audiobook — Controller 配置文件
-#  由 Viper 读取。也可通过 AUDIOBOOK_* 环境变量覆盖（用于容器化部署）。
-#  路径解析：
-#    - 工作目录（当前目录）下寻找 config.yaml
-#    - 找不到时回退到 /etc/audiobook/config.yaml
-#    - 仍找不到则使用本文件中的默认值
-#  保存：前端 /api/settings/runtime 提交后会写回本文件。
+# Audiobook 最小启动配置
 #
-#  通用提示：
-#    - TTS 与 ASR 共享同一套后端选择（local / online / auto）。
-#    - online 模式既支持内置 provider（dashscope / openai 兼容），
-#      也支持 generic 模板：填写 api_request_template + api_response_path
-#      即可对接任意第三方 HTTP API（含 OpenAI Whisper / Azure / Groq /
-#      自建网关等）。api_key 字段会明文写入本文件；如需更高的保密性
-#      可保留空白并通过 AUDIOBOOK_TTS_API_KEY / AUDIOBOOK_ASR_API_KEY
-#      环境变量注入。
-# =============================================================================
+# Controller 首次启动时会把旧版 TTS / ASR / task / inference 配置迁移到
+# SQLite。之后模型、API Key、Fallback 和运行参数都以数据库为准，设置页面
+# 不再回写本文件。
+#
+# 也可以完全不放置 config.yaml，改用：
+#   AUDIOBOOK_SERVER_DATA_DIR
+#   AUDIOBOOK_SERVER_DATABASE_URL
+#   AUDIOBOOK_SERVER_HOST
+#   AUDIOBOOK_SERVER_PORT
 
 server:
-  # 监听地址与端口
   host: 0.0.0.0
   port: 8787
-
-  # 数据根目录（jobs/voices/staging/cache/db 等子目录会在启动时自动创建）
   data_dir: /data/audiobook
-
-  # SQLite 数据库连接串。可使用 sqlite:///相对路径 或 sqlite:////绝对路径。
-  # 留空时使用 <data_dir>/db/audiobook.sqlite3
   database_url: sqlite:////data/audiobook/db/audiobook.sqlite3
-
-  # 前端 dist 目录（静态资源）
-  static_dir: /data/projects/audiobook/frontend/dist
-
-  # HuggingFace / ModelScope 模型缓存根目录
-  model_cache: /data/models
-
-  # 上传与解压限制
-  max_upload_mb: 500
-  max_epub_files: 10000
-  max_epub_unpacked_mb: 2048
-
-task:
-  # 任务通用参数
-  default_quality: standard        # fast | standard | high
-  max_retries: 2
-  pipeline_depth: 2
-  worker_poll_seconds: 1.0
-
-  # 输出编码与响度目标
-  aac_bitrate: 96k                 # 64k | 96k | 128k
-  loudness_lufs: -18
-  true_peak_db: -2.0
-
-tts:
-  # 后端选择（与 asr.backend 语义完全一致）：
-  #   online —— Go 控制器直接调用在线 TTS HTTP API
-  #   local  —— Go 控制器调用本机 Python Qwen3-TTS 模型服务（仅推理）
-  #   auto   —— 优先 online，失败时回落 local
-  backend: local
-
-  # 在线 TTS 配置（backend == online | auto 时启用）。
-  # 留空 api_key 时回退到环境变量 AUDIOBOOK_TTS_API_KEY。
-  online_backend: dashscope        # dashscope | openai | generic
-  api_url: ""
-  api_key: ""
-  api_model: ""
-  api_timeout_seconds: 120
-
-  # generic 模板专用字段（online_backend == generic 时生效）。
-  # api_request_template 是 JSON 字符串，可使用 ${text} ${speaker}
-  # ${language} ${voice_mode} ${seed} ${temperature} ${top_p} ${top_k}
-  # ${repetition_penalty} ${api_key} ${api_model} 等占位符。
-  # api_response_path 是 JSONPath，定位响应中含音频的字段——
-  # 支持直接 base64 字符串（$.audio_b64）或下载 URL（$.audio_url）。
-  api_request_template: ""
-  api_response_path: ""
-  api_extra_headers: ""
-
-  # 本地 TTS（backend == local | auto 时启用）。Go TTS Worker 通过此 URL
-  # 调用 Python 模型服务；服务由 ops/supervisor/audiobook.conf.in 拉起。
-  local_url: http://127.0.0.1:8791
-  local_timeout_seconds: 1800      # Qwen3-TTS 冷启动较慢，默认 30 分钟
-
-  # 本地 Qwen3-TTS 模型标识（由 Python 服务加载）
-  model_preset: Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
-  model_clone:  Qwen/Qwen3-TTS-12Hz-1.7B-Base
-  model_design: Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
-
-  # 本地推理参数（透传给 Python 模型服务）
-  device: cuda:0
-  dtype: float16                   # float16 | bfloat16 | float32
-  attention: sdpa                  # sdpa | eager | flash_attention_2
-
-  # Go TTS Worker 协程数；Python 服务允许多路并发，建议 2。
-  # 增大前请确认 GPU 显存足以容纳多个 KV Cache。
-  worker_count: 2
-
-asr:
-  # 复核总开关
-  enabled: true
-
-  # 后端选择：与 tts.backend 完全对齐。
-  #   local  —— 本地 Python faster-whisper（asr.local_url）
-  #   online —— 通过 generic 模板调用第三方 ASR HTTP API
-  #   auto   —— 优先 online，失败时回落 local
-  backend: local
-
-  # 在线 ASR provider。当前仅 generic 一种内置实现；用户自行填写
-  # 请求体模板与响应 JSONPath，可对接 OpenAI Whisper、Azure Speech、
-  # Groq / Together / 自建网关等任意 OpenAI-Whisper 兼容服务。
-  online_backend: generic
-  api_url: ""
-  api_key: ""
-  api_model: ""
-  api_timeout_seconds: 60
-
-  # generic 模板专用字段。占位符：${audio_b64} ${audio_size}
-  # ${language} ${model} ${api_key} ${api_model}。
-  # api_response_path 指向字符串字段，例如 $.text 或 $.data.text。
-  api_request_template: ""
-  api_response_path: ""
-  api_extra_headers: ""
-
-  # 本地 faster-whisper 模型服务（Go ASR Worker 调用）
-  local_url: http://127.0.0.1:8792
-  local_timeout_seconds: 300
-
-  # 模型与推理参数
-  model: small
-  model_medium: medium
-  device: cpu                      # cpu | cuda
-  compute_type: int8
-  cpu_threads: 6
-  small_beam_size: 1
-  medium_beam_size: 3
-
-  # 相似度阈值
-  accept_similarity: 0.78
-  short_phonetic_similarity: 0.88
-
-  # Go ASR Worker 协程数
-  worker_count: 1
-
-assembler:
-  # Go Assembler Worker 协程数；多协程会并行处理不同任务的组装
-  worker_count: 1
+  static_dir: frontend/dist

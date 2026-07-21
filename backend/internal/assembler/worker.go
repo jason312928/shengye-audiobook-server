@@ -16,76 +16,51 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"audiobook/backend/internal/config"
 	"audiobook/backend/internal/controller"
 	"audiobook/backend/internal/database"
-	"audiobook/backend/internal/lifecycle"
+	"audiobook/backend/internal/domain"
+	"audiobook/backend/internal/media"
 	"audiobook/backend/internal/queue"
+	"audiobook/backend/internal/taskruntime"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
 // Task is the subset of database.Task the worker uses.
-type Task = struct {
-	ID        string
-	JobID     string
-	Kind      string
-	SubjectID string
-	Payload   map[string]any
-}
+type Task = queue.Task
 
 // Queue is the subset of queue.Manager the worker uses.
 type Queue interface {
-	ClaimTask(kind, driverID string) (Task, error)
+	ClaimTask(kind, workerID string) (Task, error)
+	RenewTaskLease(id, workerID string) error
 	CompleteTask(id string) error
-	FailTask(id, reason string, retry bool) error
+	FailTask(id, reason string, retry bool) (bool, error)
 }
 
 // JobRepository abstracts the job, segment and chapter reads the
 // assembler needs.
 type JobRepository interface {
-	GetJob(id string) (JobInfo, error)
-	ChapterRows(jobID string) ([]ChapterRow, error)
-	SegmentRows(jobID string) ([]SegmentRow, error)
+	GetAssemblyJob(id string) (JobInfo, error)
+	AssemblyChapters(jobID string) ([]ChapterRow, error)
+	AssemblySegments(jobID string) ([]SegmentRow, error)
 	AddOutput(jobID string, output map[string]any) error
 	CompleteChapters(jobID string, chapters []map[string]any) error
 	Event(jobID *string, message, level, category string, data any) error
 }
 
 // JobInfo is the compact projection used by the assembler.
-type JobInfo struct {
-	ID             string
-	WorkDir        string
-	OptionsJSON    string
-	SourceFilename string
-	Title          string
-	Author         string
-	Language       string
-	CoverPath      string
-}
+type JobInfo = database.AssemblyJob
 
 // ChapterRow is a single chapter's metadata.
-type ChapterRow struct {
-	ID       string
-	Position int
-	Title    string
-}
+type ChapterRow = database.AssemblyChapter
 
 // SegmentRow is the minimal projection of a segment needed for
 // assembly.
-type SegmentRow struct {
-	ID              string
-	ChapterID       string
-	ChapterPosition int
-	GlobalPosition  int
-	AudioPath       string
-	PauseAfterMS    int
-	Status          string
-}
+type SegmentRow = database.AssemblySegment
 
 // ChapterOut is the per-chapter summary produced by the assembly
 // pipeline. It is exported so report / metadata writers can use the
@@ -102,7 +77,7 @@ type Options struct {
 	Cfg      config.Config
 	Queue    *queue.Manager
 	DB       *database.DB
-	Jobs     *controller.Jobs
+	Workflow *controller.Controller
 	Log      *zap.Logger
 	WorkerID string
 	PollMS   int
@@ -111,8 +86,7 @@ type Options struct {
 // Worker is the long-lived goroutine.
 type Worker struct {
 	opts   Options
-	wg     sync.WaitGroup
-	cancel context.CancelFunc
+	runner *taskruntime.Runner
 }
 
 // Start spawns the assembler goroutine.
@@ -124,45 +98,20 @@ func Start(opts Options) *Worker {
 		opts.PollMS = 1000
 	}
 	w := &Worker{opts: opts}
-	ctx, cancel := context.WithCancel(context.Background())
-	w.cancel = cancel
-	w.wg.Add(1)
-	go w.run(ctx)
+	w.runner = taskruntime.Start(taskruntime.Options{
+		Name: "Assembler", Log: opts.Log,
+		PollInterval: time.Duration(opts.PollMS) * time.Millisecond,
+		Tick: func(ctx context.Context) (bool, error) {
+			return w.tick(ctx, opts.Queue, opts.DB)
+		},
+	})
 	return w
 }
 
 // Stop signals the assembler to exit.
 func (w *Worker) Stop() {
-	if w.cancel != nil {
-		w.cancel()
-	}
-	w.wg.Wait()
-}
-
-func (w *Worker) run(ctx context.Context) {
-	defer w.wg.Done()
-	rq := &runtimeQueue{m: w.opts.Queue}
-	rr := &runtimeRepo{db: w.opts.DB}
-	w.opts.Log.Info("Assembler worker started", zap.String("id", w.opts.WorkerID))
-	ticker := time.NewTicker(time.Duration(w.opts.PollMS) * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-		}
-		worked, err := w.tick(ctx, rq, rr)
-		if err != nil {
-			w.opts.Log.Warn("Assembler tick error", zap.Error(err))
-		}
-		if !worked {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
+	if w.runner != nil {
+		w.runner.Stop()
 	}
 }
 
@@ -174,19 +123,32 @@ func (w *Worker) tick(ctx context.Context, rq Queue, rr JobRepository) (bool, er
 		}
 		return false, err
 	}
-	if err := w.processOne(task, rq, rr); err != nil {
-		w.opts.Log.Warn("Assembler task failed", zap.String("task", task.ID), zap.Error(err))
-		_ = rq.FailTask(task.ID, err.Error(), false)
+	stopLease := taskruntime.KeepAlive(ctx, time.Duration(database.TaskLeaseSeconds/3)*time.Second,
+		func() error { return rq.RenewTaskLease(task.ID, w.opts.WorkerID) }, w.opts.Log)
+	processErr := w.processOne(task, rq, rr)
+	stopLease()
+	var bookkeepingErr error
+	if processErr != nil {
+		w.opts.Log.Warn("Assembler task failed", zap.String("task", task.ID), zap.Error(processErr))
+		if _, err := rq.FailTask(task.ID, processErr.Error(), false); err != nil {
+			bookkeepingErr = fmt.Errorf("record assembler task failure: %w", err)
+		}
+		if err := w.opts.Workflow.SetJobStatus(task.JobID, string(domain.JobFailed), strPtr(processErr.Error())); err != nil {
+			bookkeepingErr = errors.Join(bookkeepingErr, fmt.Errorf("record assembler job failure: %w", err))
+		}
 	}
-	return true, nil
+	if err := w.opts.Workflow.SettleControl(task.JobID); err != nil {
+		bookkeepingErr = errors.Join(bookkeepingErr, fmt.Errorf("settle job control: %w", err))
+	}
+	return true, bookkeepingErr
 }
 
 func (w *Worker) processOne(task Task, rq Queue, rr JobRepository) error {
-	job, err := rr.GetJob(task.JobID)
+	job, err := rr.GetAssemblyJob(task.JobID)
 	if err != nil {
 		return fmt.Errorf("读取任务失败: %w", err)
 	}
-	segments, err := rr.SegmentRows(task.JobID)
+	segments, err := rr.AssemblySegments(task.JobID)
 	if err != nil {
 		return fmt.Errorf("读取片段失败: %w", err)
 	}
@@ -202,7 +164,9 @@ func (w *Worker) processOne(task Task, rq Queue, rr JobRepository) error {
 		}
 	}
 	// Mark the job as assembling so the UI reflects the new state.
-	_ = w.opts.Jobs.SetJobStatus(task.JobID, string(lifecycle.JobAssembling), nil)
+	if err := w.opts.Workflow.SetJobStatus(task.JobID, string(domain.JobAssembling), nil); err != nil {
+		return fmt.Errorf("标记任务合并状态失败: %w", err)
+	}
 	_ = rr.Event(&task.JobID, "开始合并章节与编码最终输出", "info", "audio", nil)
 
 	workDir := job.WorkDir
@@ -218,7 +182,7 @@ func (w *Worker) processOne(task Task, rq Queue, rr JobRepository) error {
 	// Group segments by chapter position.
 	grouped := map[int][]SegmentRow{}
 	chapterTitles := map[int]string{}
-	chapters, _ := rr.ChapterRows(task.JobID)
+	chapters, _ := rr.AssemblyChapters(task.JobID)
 	for _, c := range chapters {
 		chapterTitles[c.Position] = c.Title
 	}
@@ -249,7 +213,7 @@ func (w *Worker) processOne(task Task, rq Queue, rr JobRepository) error {
 		if err := concatFiles(prepared, chapterPath); err != nil {
 			return fmt.Errorf("章节 %d 拼接失败: %w", pos, err)
 		}
-		dur, err := probeDuration(chapterPath)
+		dur, err := media.Duration(chapterPath)
 		if err != nil {
 			return fmt.Errorf("探测章节时长失败: %w", err)
 		}
@@ -306,7 +270,8 @@ func (w *Worker) processOne(task Task, rq Queue, rr JobRepository) error {
 		}
 		audio := pickAudioStream(probe)
 		chapters, _ := probe["chapters"].([]any)
-		dur, _ := strconv.ParseFloat(fmt.Sprint(probe["format"].(map[string]any)["duration"]), 64)
+		formatInfo, _ := probe["format"].(map[string]any)
+		dur, _ := strconv.ParseFloat(fmt.Sprint(formatInfo["duration"]), 64)
 		bitrateVal, _ := strconv.Atoi(fmt.Sprint(audio["bit_rate"]))
 		outputs = append(outputs, map[string]any{
 			"format":           format,
@@ -348,7 +313,7 @@ func (w *Worker) processOne(task Task, rq Queue, rr JobRepository) error {
 	if err := rr.CompleteChapters(task.JobID, chapReports); err != nil {
 		return err
 	}
-	if err := w.opts.Jobs.SetJobStatus(task.JobID, string(lifecycle.JobCompleted), nil); err != nil {
+	if err := w.opts.Workflow.SetJobStatus(task.JobID, string(domain.JobCompleted), nil); err != nil {
 		return err
 	}
 	_ = rr.Event(&task.JobID, "任务完成", "info", "job", nil)
@@ -416,22 +381,6 @@ func addTailSilence(src, dest string, milliseconds int) error {
 		"-c:a", "flac", dest)
 }
 
-func probeDuration(path string) (float64, error) {
-	out, err := exec.Command("ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", path).Output()
-	if err != nil {
-		return 0, err
-	}
-	var r struct {
-		Format struct {
-			Duration string `json:"duration"`
-		} `json:"format"`
-	}
-	if err := json.Unmarshal(out, &r); err != nil {
-		return 0, err
-	}
-	return strconv.ParseFloat(r.Format.Duration, 64)
-}
-
 func ffprobe(path string) (map[string]any, error) {
 	out, err := exec.Command("ffprobe", "-v", "error", "-show_streams", "-show_format", "-show_chapters", "-of", "json", path).Output()
 	if err != nil {
@@ -455,14 +404,13 @@ func pickAudioStream(probe map[string]any) map[string]any {
 	return map[string]any{}
 }
 
-var loudnormJSON = regexp.MustCompile(`\{\s*"input_i".*?\}`)
+var loudnormJSON = regexp.MustCompile(`(?s)\{\s*"input_i".*?\}`)
 
 func loudnorm(src, dest string, lufs, truePeak float64) (map[string]any, error) {
 	common := fmt.Sprintf("I=%.1f:TP=%.1f:LRA=7", lufs, truePeak)
 	first := exec.Command("ffmpeg", "-hide_banner", "-nostats", "-i", src,
 		"-af", "loudnorm="+common+":print_format=json", "-f", "null", "-")
 	out, _ := first.CombinedOutput()
-	_ = first.Run()
 	matches := loudnormJSON.FindAll(out, -1)
 	if len(matches) == 0 {
 		return nil, fmt.Errorf("loudnorm first pass failed: %s", string(out))
@@ -573,115 +521,4 @@ func maxInt(a, b int) int {
 	return b
 }
 
-// ── runtime adapters ─────────────────────────────────────────────────
-
-type runtimeQueue struct{ m *queue.Manager }
-
-func (q *runtimeQueue) ClaimTask(kind, driverID string) (Task, error) {
-	row, err := q.m.ClaimTask(kind, driverID)
-	if err != nil {
-		return Task{}, err
-	}
-	return Task{
-		ID: row.ID, JobID: row.JobID, Kind: row.Kind,
-		SubjectID: row.SubjectID, Payload: row.Payload(),
-	}, nil
-}
-func (q *runtimeQueue) CompleteTask(id string) error { return q.m.CompleteTask(id) }
-func (q *runtimeQueue) FailTask(id, reason string, retry bool) error {
-	return q.m.FailTask(id, reason, retry)
-}
-
-type runtimeRepo struct{ db *database.DB }
-
-func (r *runtimeRepo) GetJob(id string) (JobInfo, error) {
-	// We need the work_dir, options_json, cover_path and the basic
-	// metadata in one shot. The model.GetJob already does most of
-	// this for the API; we read a slim projection here.
-	type row struct {
-		WorkDir        string
-		OptionsJSON    string
-		SourceFilename string
-		Title          string
-		Author         string
-		Language       string
-		CoverPath      *string
-	}
-	var r0 row
-	if err := r.db.Table("jobs").
-		Select("work_dir, options_json, source_filename, title, author, language, cover_path").
-		Where("id = ?", id).
-		Scan(&r0).Error; err != nil {
-		return JobInfo{}, err
-	}
-	ji := JobInfo{
-		ID:             id,
-		WorkDir:        r0.WorkDir,
-		OptionsJSON:    r0.OptionsJSON,
-		SourceFilename: r0.SourceFilename,
-		Title:          r0.Title,
-		Author:         r0.Author,
-		Language:       r0.Language,
-	}
-	if r0.CoverPath != nil {
-		ji.CoverPath = *r0.CoverPath
-	}
-	return ji, nil
-}
-func (r *runtimeRepo) ChapterRows(jobID string) ([]ChapterRow, error) {
-	type row struct {
-		ID       string
-		Position int
-		Title    string
-	}
-	var rows []row
-	if err := r.db.Table("chapters").Select("id, position, title").Where("job_id = ?", jobID).Order("position").Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	out := make([]ChapterRow, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, ChapterRow{ID: r.ID, Position: r.Position, Title: r.Title})
-	}
-	return out, nil
-}
-func (r *runtimeRepo) SegmentRows(jobID string) ([]SegmentRow, error) {
-	type row struct {
-		ID              string
-		ChapterID       string
-		GlobalPosition  int
-		AudioPath       *string
-		PauseAfterMS    int
-		Status          string
-		ChapterPosition int
-	}
-	var rows []row
-	if err := r.db.Table("segments s").
-		Select("s.id, s.chapter_id, s.global_position, s.audio_path, s.pause_after_ms, s.status, c.position AS chapter_position").
-		Joins("JOIN chapters c ON c.id = s.chapter_id").
-		Where("s.job_id = ?", jobID).
-		Order("s.global_position").
-		Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	out := make([]SegmentRow, 0, len(rows))
-	for _, r := range rows {
-		sr := SegmentRow{
-			ID: r.ID, ChapterID: r.ChapterID, GlobalPosition: r.GlobalPosition,
-			PauseAfterMS: r.PauseAfterMS, Status: r.Status, ChapterPosition: r.ChapterPosition,
-		}
-		if r.AudioPath != nil {
-			sr.AudioPath = *r.AudioPath
-		}
-		out = append(out, sr)
-	}
-	return out, nil
-}
-func (r *runtimeRepo) AddOutput(jobID string, output map[string]any) error {
-	return r.db.AddOutput(jobID, output)
-}
-func (r *runtimeRepo) CompleteChapters(jobID string, chapters []map[string]any) error {
-	return r.db.CompleteChapters(jobID, chapters)
-}
-func (r *runtimeRepo) Event(jobID *string, message, level, category string, data any) error {
-	return r.db.Event(jobID, message, level, category, data)
-}
+func strPtr(value string) *string { return &value }

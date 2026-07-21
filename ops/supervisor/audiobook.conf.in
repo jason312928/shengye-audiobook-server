@@ -3,8 +3,13 @@
 ;  本文件由 ops/install-supervisor.sh 通过 sed 替换 __PROJECT_DIR__、
 ;  __APP_USER__、__APP_HOME__ 后写入 /etc/supervisor/conf.d/audiobook.conf。
 ;
-;  新架构只有一个 Go 进程 audiobook-api，其内部协程负责 TTS / ASR / Assembler；
-;  Python 仅保留两个独立的模型推理服务 audiobook-tts-server / audiobook-asr-server。
+;  本模板中由 supervisord 同时拉起三个进程：
+;    - audiobook-api            Go Controller（含 TTS/ASR/Assembler 协程）
+;    - audiobook-tts-server     Python Qwen3-TTS 推理服务（端口 8791）
+;    - audiobook-asr-server     Python faster-whisper 推理服务（端口 8792）
+;
+;  supervisord 已经托管了 Python 服务，所以 Go Controller 必须设置
+;  AUDIOBOOK_INFERENCE_MANAGE_LOCALLY=false，否则它会重复拉起子进程。
 ;  全部环境变量直接在本文件声明，supervisor 启动时随 program 注入。
 ; =============================================================================
 
@@ -14,6 +19,8 @@ priority=50
 
 ; -----------------------------------------------------------------------------
 ;  Go Controller — HTTP API + 状态机 + 任务队列 + 三个 Worker 协程
+;  AUDIOBOOK_INFERENCE_MANAGE_LOCALLY=false 让 Controller 知道 Python 服务
+;  由 supervisord 托管，不要在进程内再次拉起。
 ; -----------------------------------------------------------------------------
 [program:audiobook-api]
 command=__PROJECT_DIR__/bin/audiobook-api
@@ -33,7 +40,7 @@ stdout_logfile=/data/audiobook/logs/api.log
 stdout_logfile_maxbytes=20MB
 stdout_logfile_backups=5
 redirect_stderr=true
-environment=HOME="__APP_HOME__",USER="__APP_USER__",AUDIOBOOK_STATIC_DIR="__PROJECT_DIR__/frontend/dist",AUDIOBOOK_DATA_DIR="/data/audiobook",AUDIOBOOK_MODEL_CACHE="/data/models",HF_HOME="/data/models/huggingface",MODELSCOPE_CACHE="/data/models/modelscope",PYTHONUNBUFFERED="1"
+environment=HOME="__APP_HOME__",USER="__APP_USER__",AUDIOBOOK_STATIC_DIR="__PROJECT_DIR__/frontend/dist",AUDIOBOOK_DATA_DIR="/data/audiobook",AUDIOBOOK_MODEL_CACHE="/data/models",AUDIOBOOK_INFERENCE_MANAGE_LOCALLY="false",HF_HOME="/data/models/huggingface",MODELSCOPE_CACHE="/data/models/modelscope",PYTHONUNBUFFERED="1"
 
 ; -----------------------------------------------------------------------------
 ;  TTS 模型推理服务（Qwen3-TTS，FastAPI）。

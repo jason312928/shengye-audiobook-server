@@ -1,10 +1,10 @@
-// Package config loads the Audiobook Controller configuration from a
-// structured YAML file (config.yaml) using Viper. Environment variables
-// prefixed with AUDIOBOOK_ override the file values, which keeps the
-// deployment story simple:
+// Package config loads bootstrap and legacy Audiobook configuration. Runtime
+// settings and model routing become database-owned after one-time migration;
+// YAML/environment values are still read first so the controller can locate
+// SQLite and import older deployments safely.
 //
 //	container      → set AUDIOBOOK_* env vars
-//	local dev      → edit config.yaml
+//	local dev      → config.yaml locates SQLite
 //	supervisor     → .env is sourced into env vars, which then override
 //
 // The exported Config struct is intentionally flat so that downstream
@@ -15,6 +15,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +31,18 @@ const Prefix = "AUDIOBOOK_"
 // EnvSep is the Viper key separator. Nested YAML keys like
 // "tts.backend" are mapped to AUDIOBOOK_TTS_BACKEND.
 const EnvSep = "."
+
+// FirstNonEmpty returns the first configured value. It is shared by startup
+// and provider clients when file configuration takes precedence over a
+// secret supplied through the environment.
+func FirstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
 
 // Config is the in-memory, flat representation of all controller
 // settings. The fields are intentionally exported and unvalidated at
@@ -78,10 +91,8 @@ type Config struct {
 	TTSLocalTimeoutSeconds float64
 	// ASRBackend mirrors TTSBackend: "local" | "online" | "auto".
 	ASRBackend string
-	// ASROnlineBackend names the online provider. Today only
-	// "generic" is implemented (template-based). Hooks for
-	// first-party providers (openai, dashscope) will land in the
-	// same place later.
+	// ASROnlineBackend names the online provider: "dashscope",
+	// "openai", or "generic" (template-based).
 	ASROnlineBackend string
 	// ASRAPIURL / ASRAPIKey / ASRAPIModel / ASRAPIRequestTemplate /
 	// ASRAPIResponsePath / ASRAPIExtraHeaders drive the generic
@@ -102,7 +113,7 @@ type Config struct {
 	ASRLocalTimeoutSeconds float64
 	// TTSWorkerCount / ASRWorkerCount / AssemblerWorkerCount control
 	// how many concurrent worker goroutines the controller spawns for
-	// each pipeline stage. Defaults: 1 / 1 / 1.
+	// each pipeline stage. Defaults: 2 / 1 / 1.
 	TTSWorkerCount             int
 	ASRWorkerCount             int
 	AssemblerWorkerCount       int
@@ -120,7 +131,29 @@ type Config struct {
 	ASRMediumBeamSize          int
 	ASRAcceptSimilarity        float64
 	ASRShortPhoneticSimilarity float64
-	PipelineDepth              int
+
+	// Inference lifecycle management. When InferenceManageLocally is
+	// true (the default for local dev) the Go Controller spawns and
+	// supervises the Python `audiobook_inference` servers itself, so
+	// the operator only has to start the Controller binary. In
+	// production deployments where an external process supervisor
+	// (supervisord, systemd, k8s) is already running those Python
+	// services, set this to false and the Controller will skip the
+	// child management entirely.
+	InferenceManageLocally bool
+	// InferencePython is the absolute path to the Python interpreter
+	// used to launch the local servers. Empty means auto-detect
+	// (python3 then python on PATH).
+	InferencePython string
+	// InferenceWorkingDir is the working directory the Python
+	// children should be spawned in. Empty means inherit the
+	// Controller's current working directory.
+	InferenceWorkingDir string
+	// InferencePythonPath is the directory that contains the
+	// `audiobook_inference` Python package; passed as PYTHONPATH
+	// to the children. Empty means auto-detect: <cwd>/inference/src,
+	// then <exe-dir>/inference/src.
+	InferencePythonPath string
 
 	// configPath is the on-disk path of the YAML file that was
 	// loaded. It is used by the settings API to write updates back
@@ -203,6 +236,10 @@ func loadFrom(explicit string, mustExist bool) (Config, error) {
 	}
 
 	cfg := configFromViper(v)
+	cfg.normalizeLegacyBackends()
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
 	if err := cfg.ensureDirectories(); err != nil {
 		return Config{}, err
 	}
@@ -210,6 +247,72 @@ func loadFrom(explicit string, mustExist bool) (Config, error) {
 	cfg.DatabasePath = databasePath(v.GetString("server.database_url"),
 		filepath.Join(cfg.DataDir, "db", "audiobook.sqlite3"))
 	return cfg, nil
+}
+
+func (c *Config) normalizeLegacyBackends() {
+	switch c.TTSBackend {
+	case "dashscope", "openai", "generic":
+		c.TTSOnlineBackend = c.TTSBackend
+		c.TTSBackend = "online"
+	}
+	switch c.ASRBackend {
+	case "dashscope", "openai", "generic":
+		c.ASROnlineBackend = c.ASRBackend
+		c.ASRBackend = "online"
+	}
+}
+
+// Validate rejects configuration that would otherwise fail only after a
+// worker has claimed a task. Startup validation keeps misconfiguration out of
+// the durable retry queue.
+func (c Config) Validate() error {
+	if c.MaxRetries < 0 {
+		return fmt.Errorf("task.max_retries 不能为负数")
+	}
+	if c.WorkerPollSeconds <= 0 {
+		return fmt.Errorf("task.worker_poll_seconds 必须大于 0")
+	}
+	if err := validateBackend("tts", c.TTSBackend, c.TTSAPIURL, c.TTSLocalURL); err != nil {
+		return err
+	}
+	if c.ASREnabled {
+		if err := validateBackend("asr", c.ASRBackend, c.ASRAPIURL, c.ASRLocalURL); err != nil {
+			return err
+		}
+	}
+	for name, raw := range map[string]string{
+		"tts.local_url": c.TTSLocalURL, "tts.api_url": c.TTSAPIURL,
+		"asr.local_url": c.ASRLocalURL, "asr.api_url": c.ASRAPIURL,
+	} {
+		if raw == "" {
+			continue
+		}
+		parsed, err := url.Parse(raw)
+		if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+			return fmt.Errorf("%s 不是有效的 HTTP URL: %q", name, raw)
+		}
+	}
+	return nil
+}
+
+func validateBackend(name, backend, onlineURL, localURL string) error {
+	switch backend {
+	case "local":
+		if localURL == "" {
+			return fmt.Errorf("%s.backend=local 时必须配置 %s.local_url", name, name)
+		}
+	case "online":
+		if onlineURL == "" {
+			return fmt.Errorf("%s.backend=online 时必须配置 %s.api_url", name, name)
+		}
+	case "auto":
+		if onlineURL == "" && localURL == "" {
+			return fmt.Errorf("%s.backend=auto 时至少配置在线或本地后端", name)
+		}
+	default:
+		return fmt.Errorf("%s.backend=%q 无效，应为 local / online / auto", name, backend)
+	}
+	return nil
 }
 
 // newViper constructs a Viper instance pre-configured with our
@@ -241,7 +344,6 @@ func applyDefaults(v *viper.Viper) {
 
 	v.SetDefault("task.default_quality", "standard")
 	v.SetDefault("task.max_retries", 2)
-	v.SetDefault("task.pipeline_depth", 2)
 	v.SetDefault("task.worker_poll_seconds", 1.0)
 	v.SetDefault("task.aac_bitrate", "96k")
 	v.SetDefault("task.loudness_lufs", -18.0)
@@ -279,9 +381,8 @@ func applyDefaults(v *viper.Viper) {
 	v.SetDefault("asr.local_url", "http://127.0.0.1:8792")
 	v.SetDefault("asr.local_timeout_seconds", 300.0)
 	v.SetDefault("asr.worker_count", 1)
-	// ASR online (mirrors TTS online). Only "generic" is wired today;
-	// the user supplies the request template and the JSONPath to the
-	// transcript so any OpenAI-Whisper-compatible gateway works.
+	// ASR online (mirrors TTS online): built-in OpenAI / DashScope
+	// protocols plus a generic request-template escape hatch.
 	v.SetDefault("asr.backend", "local")
 	v.SetDefault("asr.online_backend", "generic")
 	v.SetDefault("asr.api_url", "")
@@ -293,13 +394,22 @@ func applyDefaults(v *viper.Viper) {
 	v.SetDefault("asr.api_extra_headers", "")
 
 	v.SetDefault("assembler.worker_count", 1)
+
+	// Inference domain. Defaults to "true" so a single `audiobook-api`
+	// invocation is enough on a developer laptop; production deployments
+	// that already supervise the Python servers externally flip this
+	// off (see ops/supervisor/audiobook.conf.in).
+	v.SetDefault("inference.manage_locally", true)
+	v.SetDefault("inference.python", "")
+	v.SetDefault("inference.working_dir", "")
+	v.SetDefault("inference.python_path", "")
 }
 
 // configFromViper projects the nested Viper view onto the flat
 // Config struct. Every accessor goes through Viper so that env-var
 // overrides (and future remote config providers) just work.
 func configFromViper(v *viper.Viper) Config {
-	return Config{
+	cfg := Config{
 		Host:                       v.GetString("server.host"),
 		Port:                       v.GetInt("server.port"),
 		DataDir:                    v.GetString("server.data_dir"),
@@ -310,7 +420,6 @@ func configFromViper(v *viper.Viper) Config {
 		MaxEPUBUnpackedMB:          int64(v.GetInt("server.max_epub_unpacked_mb")),
 		DefaultQuality:             v.GetString("task.default_quality"),
 		MaxRetries:                 v.GetInt("task.max_retries"),
-		PipelineDepth:              v.GetInt("task.pipeline_depth"),
 		WorkerPollSeconds:          v.GetFloat64("task.worker_poll_seconds"),
 		AACBitrate:                 v.GetString("task.aac_bitrate"),
 		LoudnessLUFS:               v.GetFloat64("task.loudness_lufs"),
@@ -356,7 +465,12 @@ func configFromViper(v *viper.Viper) Config {
 		ASRAPIResponsePath:         v.GetString("asr.api_response_path"),
 		ASRAPIExtraHeaders:         v.GetString("asr.api_extra_headers"),
 		AssemblerWorkerCount:       v.GetInt("assembler.worker_count"),
+		InferenceManageLocally:     v.GetBool("inference.manage_locally"),
+		InferencePython:            v.GetString("inference.python"),
+		InferenceWorkingDir:        v.GetString("inference.working_dir"),
+		InferencePythonPath:        v.GetString("inference.python_path"),
 	}
+	return cfg
 }
 
 // configCandidates returns the search order used by Viper when no

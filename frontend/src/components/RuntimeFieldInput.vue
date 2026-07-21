@@ -38,7 +38,10 @@ function fieldValueAsString(): string {
 <template>
   <label :class="['form-control w-full', wide ? 'md:col-span-2' : '']">
     <div class="label pb-1.5">
-      <span class="label-text font-medium">{{ field.label }}</span>
+      <span class="label-text font-medium flex items-center gap-2">
+        {{ field.label }}
+        <span v-if="field.overridden_by_env" class="badge badge-warning badge-xs">环境变量接管</span>
+      </span>
     </div>
 
     <!-- Select -->
@@ -119,6 +122,7 @@ function fieldValueAsString(): string {
 
     <div class="label pt-1">
       <span v-if="error" class="label-text-alt text-error">{{ error }}</span>
+      <span v-else-if="field.overridden_by_env" class="label-text-alt text-warning">重启后仍以对应的 AUDIOBOOK_* 环境变量为准</span>
       <span v-else-if="field.hint" class="label-text-alt text-base-content/50">{{ field.hint }}</span>
       <span v-else-if="field.minimum != null || field.maximum != null" class="label-text-alt text-base-content/50">
         范围 {{ field.minimum ?? "−∞" }} – {{ field.maximum ?? "∞" }}

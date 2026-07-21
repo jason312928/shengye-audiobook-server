@@ -8,6 +8,11 @@
 // narrow /synthesize endpoint and holds at most one model in memory.
 package tts
 
+import (
+	"audiobook/backend/internal/database"
+	"audiobook/backend/internal/queue"
+)
+
 // Mode is the configured TTS backend.
 type Mode string
 
@@ -38,12 +43,18 @@ type Dispatcher interface {
 // segment. It is intentionally flat so the worker → dispatcher
 // boundary stays trivial.
 type Request struct {
-	JobID             string
-	SegmentID         string
-	GlobalPosition    int
-	Text              string
-	Language          string
-	VoiceMode         string // preset | clone | design
+	JobID          string
+	SegmentID      string
+	GlobalPosition int
+	Text           string
+	Language       string
+	VoiceMode      string // preset | clone | design
+	// Model IDs are selected by the Go controller and sent to the local
+	// inference service on every request. Design uses ModelDesign to create
+	// the anchor and ModelClone to create/render the reusable clone prompt.
+	ModelPreset       string
+	ModelClone        string
+	ModelDesign       string
 	Speaker           string
 	VoiceID           string
 	VoiceDesign       string
@@ -81,9 +92,10 @@ type Result struct {
 // an interface so tests can swap in a fake without standing up a
 // SQLite database.
 type Queue interface {
-	ClaimTask(kind, driverID string) (Task, error)
+	ClaimTask(kind, workerID string) (Task, error)
+	RenewTaskLease(id, workerID string) error
 	CompleteTask(id string) error
-	FailTask(id, reason string, retry bool) error
+	FailTask(id, reason string, retry bool) (bool, error)
 }
 
 // SegmentRepository abstracts the segment + voice + event writes the
@@ -92,36 +104,11 @@ type Queue interface {
 type SegmentRepository interface {
 	GetSegment(id string) (map[string]any, error)
 	GetVoice(id string) (map[string]any, error)
-	GetJob(id string) (JobInfo, error)
 	PatchSegment(id string, patch SegmentPatch) error
 	Event(jobID *string, message, level, category string, data any) error
 }
 
 // Task is the small subset of database.Task the worker consumes. It
 // avoids an import cycle in tests.
-type Task struct {
-	ID        string
-	JobID     string
-	Kind      string
-	SubjectID string
-	Payload   map[string]any
-}
-
-// JobInfo is a compact projection of database.JobDetail.
-type JobInfo struct {
-	ID      string
-	WorkDir string
-}
-
-// SegmentPatch mirrors database.SegmentPatch but is local to this
-// package to keep the import graph clean.
-type SegmentPatch struct {
-	Status            string
-	AudioPath         *string
-	DurationSeconds   *float64
-	GenerationSeconds *float64
-	Validation        []byte
-	AsrText           *string
-	Similarity        *float64
-	Error             *string
-}
+type Task = queue.Task
+type SegmentPatch = database.SegmentPatch

@@ -18,6 +18,7 @@ type yamlSections struct {
 	Task      yamlTask      `yaml:"task"`
 	TTS       yamlTTS       `yaml:"tts"`
 	ASR       yamlASR       `yaml:"asr"`
+	Inference yamlInference `yaml:"inference"`
 	Assembler yamlAssembler `yaml:"assembler"`
 }
 
@@ -36,7 +37,6 @@ type yamlServer struct {
 type yamlTask struct {
 	DefaultQuality    string  `yaml:"default_quality"`
 	MaxRetries        int     `yaml:"max_retries"`
-	PipelineDepth     int     `yaml:"pipeline_depth"`
 	WorkerPollSeconds float64 `yaml:"worker_poll_seconds"`
 	AACBitrate        string  `yaml:"aac_bitrate"`
 	LoudnessLUFS      float64 `yaml:"loudness_lufs"`
@@ -94,6 +94,13 @@ type yamlAssembler struct {
 	WorkerCount int `yaml:"worker_count"`
 }
 
+type yamlInference struct {
+	ManageLocally bool   `yaml:"manage_locally"`
+	Python        string `yaml:"python"`
+	WorkingDir    string `yaml:"working_dir"`
+	PythonPath    string `yaml:"python_path"`
+}
+
 // toYAML projects the flat Config struct onto the nested YAML
 // representation. The inverse is done by Load(); the two functions
 // are kept symmetric on purpose so the persisted file is round-trip
@@ -114,7 +121,6 @@ func (c Config) toYAML() yamlSections {
 		Task: yamlTask{
 			DefaultQuality:    c.DefaultQuality,
 			MaxRetries:        c.MaxRetries,
-			PipelineDepth:     c.PipelineDepth,
 			WorkerPollSeconds: c.WorkerPollSeconds,
 			AACBitrate:        c.AACBitrate,
 			LoudnessLUFS:      c.LoudnessLUFS,
@@ -163,6 +169,12 @@ func (c Config) toYAML() yamlSections {
 			APIRequestTemplate:      c.ASRAPIRequestTemplate,
 			APIResponsePath:         c.ASRAPIResponsePath,
 			APIExtraHeaders:         c.ASRAPIExtraHeaders,
+		},
+		Inference: yamlInference{
+			ManageLocally: c.InferenceManageLocally,
+			Python:        c.InferencePython,
+			WorkingDir:    c.InferenceWorkingDir,
+			PythonPath:    c.InferencePythonPath,
 		},
 		Assembler: yamlAssembler{WorkerCount: c.AssemblerWorkerCount},
 	}
