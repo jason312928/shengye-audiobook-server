@@ -3,6 +3,7 @@ package controller
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"audiobook/backend/internal/config"
 	"audiobook/backend/internal/database"
@@ -115,5 +116,59 @@ func TestPipelineBuildsGenerateValidateAssembleDAG(t *testing.T) {
 	}
 	if _, err := jobs.Queue.ClaimTask(database.TaskKindAssemble, "assembler"); err != nil {
 		t.Fatalf("assemble task was not released after validation: %v", err)
+	}
+}
+
+func TestRetryAfterAssemblerFailureEnqueuesReplacementAssembly(t *testing.T) {
+	jobs, db, jobID, segmentID := testJobs(t)
+	if err := db.PatchSegment(segmentID, database.SegmentPatch{Status: "completed"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := jobs.Queue.EnqueueAssemble(jobID, ""); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := jobs.Queue.ClaimTask(database.TaskKindAssemble, "assembler")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jobs.Queue.FailTask(failed.ID, "encode failed", false); err != nil {
+		t.Fatal(err)
+	}
+	finishedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	if err := db.Model(&database.Job{}).Where("id = ?", jobID).Updates(map[string]any{
+		"status": "failed", "error": "encode failed", "finished_at": finishedAt,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := jobs.RequestAction(jobID, "retry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state != "queued" {
+		t.Fatalf("retry state = %q, want queued", state)
+	}
+	var job database.Job
+	if err := db.First(&job, "id = ?", jobID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if job.FinishedAt != nil || job.Error != nil {
+		t.Fatalf("retry did not clear terminal fields: %#v", job)
+	}
+	if _, err := jobs.Queue.ClaimTask(database.TaskKindAssemble, "assembler-retry"); err != nil {
+		t.Fatalf("replacement assembly was not queued: %v", err)
+	}
+}
+
+func TestStartupRecoversQueuedJobWithoutActiveTasks(t *testing.T) {
+	jobs, db, _, segmentID := testJobs(t)
+	if err := db.PatchSegment(segmentID, database.SegmentPatch{Status: "completed"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jobs.RecoverInterrupted(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jobs.Queue.ClaimTask(database.TaskKindAssemble, "assembler-recovery"); err != nil {
+		t.Fatalf("stalled queued job was not recovered: %v", err)
 	}
 }

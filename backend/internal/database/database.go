@@ -34,7 +34,7 @@ func Open(path string) (*DB, error) {
 		return nil, err
 	}
 	dsn := fmt.Sprintf(
-		"file:%s?_pragma=foreign_keys(1)&_pragma=busy_timeout(30000)&_pragma=synchronous(NORMAL)",
+		"file:%s?_txlock=immediate&_pragma=foreign_keys(1)&_pragma=busy_timeout(30000)&_pragma=synchronous(NORMAL)",
 		filepath.ToSlash(abs),
 	)
 	gdb, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{

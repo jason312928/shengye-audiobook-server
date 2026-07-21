@@ -111,3 +111,46 @@ func TestPatchSegmentRefreshesJobTimingAggregates(t *testing.T) {
 		t.Fatalf("unexpected aggregates: duration=%v generation=%v", job.GeneratedDurationSeconds, job.GenerationSeconds)
 	}
 }
+
+func TestAddOutputCanReplaceExistingFormat(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "outputs.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	jobID, chapterID := NewID(), NewID()
+	if err := db.CreateJob(JobInput{
+		ID: jobID, SourceFilename: "x.txt", SourceSHA256: "h", SourceKind: "txt",
+		Title: "x", Language: "zh", OptionsJSON: `{}`, WorkDir: t.TempDir(),
+		Chapters: []ChapterInput{{ID: chapterID, Included: true}},
+		Segments: []SegmentInput{{ID: NewID(), ChapterID: chapterID, ModelText: "x"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	first := map[string]any{
+		"format": "m4b", "path": "first.m4b", "size_bytes": int64(10),
+		"duration_seconds": 1.0, "codec": "aac", "chapter_count": 1,
+	}
+	if err := db.AddOutput(jobID, first); err != nil {
+		t.Fatalf("insert output: %v", err)
+	}
+	second := map[string]any{
+		"format": "m4b", "path": "second.m4b", "size_bytes": int64(20),
+		"duration_seconds": 2.0, "codec": "aac", "chapter_count": 2,
+	}
+	if err := db.AddOutput(jobID, second); err != nil {
+		t.Fatalf("replace output: %v", err)
+	}
+
+	var output Output
+	if err := db.Where("job_id = ? AND format = ?", jobID, "m4b").First(&output).Error; err != nil {
+		t.Fatal(err)
+	}
+	if output.Path != "second.m4b" || output.SizeBytes != 20 || output.ChapterCount != 2 {
+		t.Fatalf("output was not replaced: %#v", output)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Task kinds. In-process workers subscribe to a subset of these.
@@ -46,53 +47,47 @@ func (d *DB) EnqueueTask(id, jobID, kind, subjectID string, priority int, payloa
 	return d.DB.Create(&t).Error
 }
 
-// ClaimTask atomically picks the next ready task of the given kind
-// and marks it claimed. Returns gorm.ErrRecordNotFound when the queue
-// is empty; callers should treat that as a normal idle signal, not an
-// error.
+// ClaimTask atomically picks the next ready task of the given kind and marks it
+// claimed. Keep selection and mutation in one statement: a deferred SQLite
+// transaction that SELECTs first can fail with SQLITE_BUSY_SNAPSHOT (517) when
+// another connection commits before the subsequent UPDATE. busy_timeout does
+// not retry that snapshot-upgrade failure.
+//
+// Returns gorm.ErrRecordNotFound when the queue is empty; callers should treat
+// that as a normal idle signal, not an error.
 func (d *DB) ClaimTask(kind, workerID string) (Task, error) {
-	var id string
-	err := d.DB.Transaction(func(tx *gorm.DB) error {
-		row := tx.Raw(`
-			SELECT t.id FROM tasks t
-			   JOIN jobs j ON j.id = t.job_id
-			   WHERE t.status = 'ready'
-			     AND t.kind = ?
-			     AND j.status IN ('queued', 'running')
-			     AND (t.depends_on IS NULL OR t.depends_on IN (SELECT id FROM tasks WHERE status = 'done'))
-			   ORDER BY t.priority DESC, t.created_at ASC
-			   LIMIT 1`,
-			kind,
-		).Row()
-		if err := row.Scan(&id); err != nil {
-			return err
-		}
-		ts := now()
-		lease := time.Now().UTC().Add(TaskLeaseSeconds * time.Second).Format(time.RFC3339Nano)
-		result := tx.Exec(
-			`UPDATE tasks
-			    SET status='claimed', claimed_by=?, claimed_at=?, lease_until=?,
-			        attempts=attempts+1, updated_at=?
-			  WHERE id=? AND status='ready'`,
-			workerID, ts, lease, ts, id,
-		)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return gorm.ErrRecordNotFound
-		}
-		return nil
-	})
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) || err.Error() == "sql: no rows in result set" {
-			return Task{}, gorm.ErrRecordNotFound
-		}
-		return Task{}, err
-	}
 	var t Task
-	if err := d.DB.First(&t, "id = ?", id).Error; err != nil {
-		return Task{}, err
+	ts := now()
+	lease := time.Now().UTC().Add(TaskLeaseSeconds * time.Second).Format(time.RFC3339Nano)
+	completedDependencies := d.DB.Model(&Task{}).
+		Select("id").
+		Where("status = ?", TaskStatusDone)
+	candidate := d.DB.Table("tasks AS candidate").
+		Select("candidate.id").
+		Joins("JOIN jobs ON jobs.id = candidate.job_id").
+		Where("candidate.status = ?", TaskStatusReady).
+		Where("candidate.kind = ?", kind).
+		Where("jobs.status IN ?", []string{"queued", "running"}).
+		Where("candidate.depends_on IS NULL OR candidate.depends_on IN (?)", completedDependencies).
+		Order("candidate.priority DESC, candidate.created_at ASC").
+		Limit(1)
+	result := d.DB.Model(&t).
+		Clauses(clause.Returning{}).
+		Where("id = (?)", candidate).
+		Where("status = ?", TaskStatusReady).
+		Updates(map[string]any{
+			"status":      TaskStatusClaimed,
+			"claimed_by":  workerID,
+			"claimed_at":  ts,
+			"lease_until": lease,
+			"attempts":    gorm.Expr("attempts + 1"),
+			"updated_at":  ts,
+		})
+	if result.Error != nil {
+		return Task{}, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return Task{}, gorm.ErrRecordNotFound
 	}
 	return t, nil
 }

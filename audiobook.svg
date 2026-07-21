@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">Audiobook</title>
+  <desc id="desc">A white audio waveform on a rounded blue tile.</desc>
+  <defs>
+    <linearGradient id="tile" x1="12" y1="7" x2="53" y2="58" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#72a6ff"/>
+      <stop offset="1" stop-color="#3961dc"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="58" height="58" rx="18" fill="url(#tile)"/>
+  <rect x="3.75" y="3.75" width="56.5" height="56.5" rx="17.25" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="1.5"/>
+  <path d="M8 31h5l4.5-11.25 6.75 22.5L31 15.25l6.75 31.5L42.25 31H56" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

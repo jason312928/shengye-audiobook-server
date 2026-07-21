@@ -15,6 +15,7 @@ function back() { void router.push({ name: routeNames.tasks }); }
 const { data: job, error, refresh } = usePolling(() => api.job(props.id), 2000, [() => props.id]);
 const busy = ref(false);
 const action = computed(() => job.value ? actionFor(job.value.status) : null);
+const includedChapters = computed(() => job.value?.chapters.filter((chapter) => chapter.total_segments > 0) ?? []);
 
 function clock(seconds?: number) { if (seconds == null) return "—"; const h = Math.floor(seconds / 3600); const m = Math.floor(seconds % 3600 / 60); const s = Math.floor(seconds % 60); return [h, m, s].map((value) => String(value).padStart(2, "0")).join(":"); }
 function size(bytes: number) { return `${(bytes / 1024 / 1024).toFixed(1)} MB`; }
@@ -136,11 +137,11 @@ async function runAction(name: string) { busy.value = true; try { await api.acti
       <section class="lg:col-span-2">
         <div class="section-heading flex flex-col gap-1 mb-2">
           <span class="text-sm font-semibold">章节</span>
-          <small class="text-xs text-base-content/50">{{ job.current_chapter ? `当前：${job.current_chapter}` : `${job.chapters.length} 个章节` }}</small>
+          <small class="text-xs text-base-content/50">{{ job.current_chapter ? `当前：${job.current_chapter}` : `${includedChapters.length} 个章节` }}</small>
         </div>
         <div class="chapter-list flex flex-col gap-1">
           <div
-            v-for="chapter in job.chapters"
+            v-for="chapter in includedChapters"
             :key="chapter.id"
             class="chapter-row flex items-center gap-3 p-2 rounded-lg hover:bg-base-200 transition-colors"
           >
@@ -149,9 +150,9 @@ async function runAction(name: string) { busy.value = true; try { await api.acti
             </span>
             <span class="flex flex-col min-w-0 flex-1">
               <strong class="text-sm font-medium truncate">{{ chapter.title }}</strong>
-              <small class="text-xs text-base-content/50">{{ chapter.completed_segments }} / {{ chapter.total_segments }} 片段</small>
+              <small v-if="chapter.total_segments > 0" class="text-xs text-base-content/50">{{ chapter.completed_segments }} / {{ chapter.total_segments }} 片段</small>
             </span>
-            <span class="chapter-progress progress w-24 flex-shrink-0">
+            <span v-if="chapter.total_segments > 0" class="chapter-progress progress w-24 flex-shrink-0">
               <i :style="{ width: `${(chapter.total_segments ? chapter.completed_segments / chapter.total_segments : 0) * 100}%` }" />
             </span>
           </div>

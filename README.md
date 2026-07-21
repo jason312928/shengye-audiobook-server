@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="audiobook.svg" alt="Audiobook logo" width="96" height="96">
+</p>
+
 # 🎧 Audiobook
 
 ### 📚 TXT / EPUB → M4A / M4B 有声书生成

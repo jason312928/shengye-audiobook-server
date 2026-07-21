@@ -91,12 +91,16 @@ func (j *Controller) RequestAction(jobID, action string) (string, error) {
 			retry = 1
 		}
 		ts := time.Now().UTC().Format(time.RFC3339Nano)
-		if e := tx.Model(&database.Job{}).Where("id = ?", jobID).Updates(map[string]any{
+		jobUpdates := map[string]any{
 			"status":      string(target),
 			"error":       nil,
 			"updated_at":  ts,
 			"retry_count": gorm.Expr("retry_count + ?", retry),
-		}).Error; e != nil {
+		}
+		if action == "retry" {
+			jobUpdates["finished_at"] = nil
+		}
+		if e := tx.Model(&database.Job{}).Where("id = ?", jobID).Updates(jobUpdates).Error; e != nil {
 			return e
 		}
 		if action == "retry" {
@@ -130,6 +134,11 @@ func (j *Controller) RequestAction(jobID, action string) (string, error) {
 			return string(target), e
 		}
 		if e := j.CreateSegmentTasks(jobID, detail.Options); e != nil {
+			return string(target), e
+		}
+		// A failed assembler leaves all segments completed, so there are no
+		// synthesis tasks to recreate. Re-enter the assembly stage directly.
+		if e := j.maybeEnqueueAssembly(jobID, ""); e != nil {
 			return string(target), e
 		}
 	}
@@ -288,7 +297,46 @@ func (j *Controller) ReopenSegment(segmentID string) (string, error) {
 // crash. Called once on controller startup before workers start
 // polling.
 func (j *Controller) RecoverInterrupted() (int, error) {
-	return j.Queue.ReclaimExpiredTasks()
+	reclaimed, err := j.Queue.ReclaimExpiredTasks()
+	if err != nil {
+		return 0, err
+	}
+	if err := j.recoverStalledQueuedJobs(); err != nil {
+		return reclaimed, err
+	}
+	return reclaimed, nil
+}
+
+// recoverStalledQueuedJobs repairs jobs produced by an interrupted enqueue or
+// by older retry logic that moved a failed assembly back to queued without
+// creating a replacement task.
+func (j *Controller) recoverStalledQueuedJobs() error {
+	var jobs []database.Job
+	if err := j.DB.Select("id").Where("status = ?", string(domain.JobQueued)).Find(&jobs).Error; err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		var active int64
+		if err := j.DB.Model(&database.Task{}).
+			Where("job_id = ? AND status IN ?", job.ID, []string{database.TaskStatusReady, database.TaskStatusClaimed}).
+			Count(&active).Error; err != nil {
+			return err
+		}
+		if active > 0 {
+			continue
+		}
+		detail, err := j.DB.GetJob(job.ID)
+		if err != nil {
+			return err
+		}
+		if err := j.CreateSegmentTasks(job.ID, detail.Options); err != nil {
+			return err
+		}
+		if err := j.maybeEnqueueAssembly(job.ID, ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SettlePendingControls reconciles transitional control states after startup

@@ -554,7 +554,7 @@ func (d *DB) AddOutput(jobID string, output map[string]any) error {
 	}
 	return d.DB.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "job_id"}, {Name: "format"}},
-		DoUpdates: clause.AssignmentColumns([]string{"path", "size_bytes", "duration_seconds", "codec", "bitrate", "sample_rate", "channels", "chapter_count", "report_path", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"path", "size_bytes", "duration_seconds", "codec", "bitrate", "sample_rate", "channels", "chapter_count", "report_path", "created_at"}),
 	}).Create(&row).Error
 }
 
