@@ -15,7 +15,6 @@ import (
 	"audiobook/backend/internal/database"
 	"audiobook/backend/internal/domain"
 	"audiobook/backend/internal/media"
-	"audiobook/backend/internal/queue"
 	"audiobook/backend/internal/taskruntime"
 
 	"go.uber.org/zap"
@@ -27,7 +26,7 @@ import (
 // caller because they are not package-private.
 type Options struct {
 	Cfg      config.Config
-	Queue    *queue.Manager
+	Queue    *database.Queue
 	DB       *database.DB
 	Workflow interface {
 		MarkRunning(jobID string) error

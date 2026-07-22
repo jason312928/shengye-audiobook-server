@@ -31,7 +31,7 @@ const (
 const TaskLeaseSeconds = 60
 
 // EnqueueTask inserts a new ready task. Caller provides a fresh id
-// (uuid). Workers should use queue.Manager.EnqueueSegment /
+// (uuid). Workers should use Queue.EnqueueSegment /
 // EnqueueValidation / EnqueueAssemble instead of going here directly.
 func (d *DB) EnqueueTask(id, jobID, kind, subjectID string, priority int, payload map[string]any, dependsOn ...string) error {
 	raw, _ := json.Marshal(payload)
@@ -193,7 +193,7 @@ func (d *DB) ListJobTasks(jobID string) ([]Task, error) {
 }
 
 // EnqueueAssemble is a thin convenience wrapper exposed for the
-// queue.Manager. It mirrors the dedicated INSERT path used by the
+// Queue type. It mirrors the dedicated INSERT path used by the
 // original implementation.
 func (d *DB) EnqueueAssemble(id, jobID, dependsOn string, payload map[string]any) error {
 	raw, _ := json.Marshal(payload)

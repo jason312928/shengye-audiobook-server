@@ -20,9 +20,7 @@ import (
 	"audiobook/backend/internal/controller"
 	"audiobook/backend/internal/database"
 	"audiobook/backend/internal/inference"
-	"audiobook/backend/internal/modelcatalog"
 	"audiobook/backend/internal/observability"
-	"audiobook/backend/internal/queue"
 	"audiobook/backend/internal/runtimeconfig"
 	"audiobook/backend/internal/taskruntime"
 	"audiobook/backend/internal/tts"
@@ -71,7 +69,7 @@ func main() {
 		_ = obs.Shutdown(context.Background())
 		os.Exit(1)
 	}
-	if err := modelcatalog.MigrateLegacy(db, cfg); err != nil {
+	if err := runtimeconfig.MigrateLegacy(db, cfg); err != nil {
 		obs.Logger.Error("model catalogue migration failed", zap.Error(err))
 		_ = obs.Shutdown(context.Background())
 		os.Exit(1)
@@ -82,7 +80,7 @@ func main() {
 		_ = obs.Shutdown(context.Background())
 		os.Exit(1)
 	}
-	cfg, err = modelcatalog.ApplyActive(cfg, profiles)
+	cfg, err = runtimeconfig.ApplyActive(cfg, profiles)
 	if err != nil {
 		obs.Logger.Error("resolve active model failed", zap.Error(err))
 		_ = obs.Shutdown(context.Background())
@@ -91,7 +89,7 @@ func main() {
 
 	// Build the queue + controller used by HTTP handlers and the
 	// in-process workers.
-	q := queue.New(db, cfg.MaxRetries)
+	q := database.NewQueue(db, cfg.MaxRetries)
 	app := controller.New(cfg, db, q)
 	if recovered, recoverErr := app.RecoverInterrupted(); recoverErr != nil {
 		obs.Logger.Error("recover interrupted tasks failed", zap.Error(recoverErr))

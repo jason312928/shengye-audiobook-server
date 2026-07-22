@@ -8,8 +8,8 @@ const names: Record<JobStatus, string> = {
 </script>
 
 <template>
-  <span :class="`status inline-flex w-fit items-center gap-2 whitespace-nowrap text-[10px] font-semibold status-${value}`">
-    <span class="block h-[7px] w-[7px] rounded-full"></span>
+  <span :class="`status inline-flex w-fit items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold status-${value}`">
+    <span class="status-dot block h-1.5 w-1.5 rounded-full bg-current"></span>
     {{ names[value] }}
   </span>
 </template>

@@ -10,7 +10,6 @@ package tts
 
 import (
 	"audiobook/backend/internal/database"
-	"audiobook/backend/internal/queue"
 )
 
 // Mode is the configured TTS backend.
@@ -88,7 +87,7 @@ type Result struct {
 // lifecycle are wired). The constructors and dependencies are kept
 // here so the package surfaces a clean, narrow API.
 
-// Queue is the subset of queue.Manager the worker uses. Defined as
+// Queue is the subset of database.Queue the worker uses. Defined as
 // an interface so tests can swap in a fake without standing up a
 // SQLite database.
 type Queue interface {
@@ -110,5 +109,5 @@ type SegmentRepository interface {
 
 // Task is the small subset of database.Task the worker consumes. It
 // avoids an import cycle in tests.
-type Task = queue.Task
+type Task = database.Task
 type SegmentPatch = database.SegmentPatch

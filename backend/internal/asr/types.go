@@ -16,7 +16,6 @@ package asr
 
 import (
 	"audiobook/backend/internal/database"
-	"audiobook/backend/internal/queue"
 )
 
 // Mode is the configured ASR backend, mirroring tts.Mode.
@@ -67,7 +66,7 @@ type Queue interface {
 
 // Task is the small subset of database.Task the worker consumes. It
 // avoids an import cycle in tests.
-type Task = queue.Task
+type Task = database.Task
 
 // SegmentRepository abstracts the segment + event writes the
 // worker performs. The production binding is *database.DB; tests

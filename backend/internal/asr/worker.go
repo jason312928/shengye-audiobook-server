@@ -16,7 +16,6 @@ import (
 	"audiobook/backend/internal/config"
 	"audiobook/backend/internal/database"
 	"audiobook/backend/internal/domain"
-	"audiobook/backend/internal/queue"
 	"audiobook/backend/internal/taskruntime"
 
 	"go.uber.org/zap"
@@ -41,7 +40,7 @@ type Assessment struct {
 // Options wires the worker up.
 type Options struct {
 	Cfg      config.Config
-	Queue    *queue.Manager
+	Queue    *database.Queue
 	DB       *database.DB
 	Workflow interface {
 		ValidationCompleted(jobID, segmentID, taskID, modelName, language string, passed bool) error

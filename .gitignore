@@ -11,6 +11,8 @@ __pycache__/
 *.bundle
 node_modules/
 frontend/dist/
+backend/internal/webui/dist/*
+!backend/internal/webui/dist/.gitkeep
 frontend/*.tsbuildinfo
 frontend/vite.config.js
 frontend/vite.config.d.ts

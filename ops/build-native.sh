@@ -35,14 +35,18 @@ echo "[1/3] 构建前端"
   corepack pnpm run build
 )
 
-echo "[2/3] 构建 Go API"
+echo "[2/4] 复制前端构建产物到 embed 目录"
+rm -rf "$project_dir/backend/internal/webui/dist"
+cp -r "$project_dir/frontend/dist" "$project_dir/backend/internal/webui/dist"
+
+echo "[3/4] 构建 Go API"
 (
   cd "$project_dir/backend"
   GOPROXY=${GOPROXY:-https://goproxy.cn,direct} go mod download
   CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$project_dir/bin/audiobook-api" .
 )
 
-echo "[3/3] 创建 Python 3.12 环境并安装模型服务"
+echo "[4/4] 创建 Python 3.12 环境并安装模型服务"
 if [[ ! -x "$project_dir/.venv/bin/python" ]]; then
   "$uv_bin" python install 3.12
   "$uv_bin" venv --python 3.12 "$project_dir/.venv"

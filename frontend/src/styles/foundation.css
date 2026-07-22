@@ -194,11 +194,14 @@
   .task-row > .status, .task-row > .progress-cell { @apply justify-self-center; }
   .task-row > .date-cell { @apply justify-self-end; }
   .mini-cover, .large-cover { @apply bg-base-200 text-base-content/50; }
-  .status-running, .status-assembling { @apply text-info; }
-  .status-completed { @apply text-success; }
-  .status-failed, .status-cancelled { @apply text-error; }
-  .status-queued { @apply text-warning; }
-  .status > span { @apply bg-current; }
+  .status-running, .status-assembling { @apply text-info bg-info/10; }
+  .status-completed { @apply text-success bg-success/10; }
+  .status-failed, .status-cancelled { @apply text-error bg-error/10; }
+  .status-queued { @apply text-warning bg-warning/10; }
+  .status-pausing, .status-cancelling { @apply text-warning bg-warning/10; }
+  .status-paused { @apply text-base-content/60 bg-base-300/60; }
+  .status-running .status-dot, .status-assembling .status-dot { animation: status-pulse 1.6s ease-in-out infinite; }
+  @keyframes status-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
   .thin-progress, .hero-progress, .chapter-progress { @apply progress progress-primary; }
   .thin-progress i, .hero-progress i, .chapter-progress i { @apply block h-full bg-primary transition-[width]; }
   .empty-state, .empty-list { @apply text-base-content/50; }

@@ -15,4 +15,4 @@ server:
   port: 8787
   data_dir: /data/audiobook
   database_url: sqlite:////data/audiobook/db/audiobook.sqlite3
-  static_dir: frontend/dist
+  static_dir: frontend/dist  # 可选；为空或目录不存在时回退到内嵌前端

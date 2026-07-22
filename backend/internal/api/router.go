@@ -10,7 +10,6 @@ import (
 	"audiobook/backend/internal/database"
 	"audiobook/backend/internal/inference"
 	"audiobook/backend/internal/observability"
-	"audiobook/backend/internal/queue"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -24,7 +23,7 @@ import (
 type API struct {
 	DB    *database.DB
 	App   *controller.Controller
-	Queue *queue.Manager
+	Queue *database.Queue
 	Obs   *observability.Provider
 
 	// workersMu guards the in-process worker readiness bits the
@@ -56,7 +55,7 @@ type API struct {
 type Dependencies struct {
 	DB         *database.DB
 	Controller *controller.Controller
-	Queue      *queue.Manager
+	Queue      *database.Queue
 	Observe    *observability.Provider
 	Inference  *inference.Manager
 }

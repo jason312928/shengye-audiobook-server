@@ -106,6 +106,20 @@ if (-not $SkipFrontendBuild) {
     Write-Step "已跳过前端构建（-SkipFrontendBuild）"
 }
 
+# ── Copy frontend dist into the embed directory ─────────────────────
+# The Go binary uses go:embed to bake the frontend assets into the
+# executable. We copy the freshly built frontend/dist into the
+# webui package directory so `go build` picks it up.
+$embedDist = Join-Path $projectDir "backend\internal\webui\dist"
+$frontendDist = Join-Path $frontendDir "dist"
+if (Test-Path -LiteralPath $frontendDist -PathType Container) {
+    if (Test-Path -LiteralPath $embedDist) {
+        Remove-Item -LiteralPath $embedDist -Recurse -Force
+    }
+    Copy-Item -LiteralPath $frontendDist -Destination $embedDist -Recurse
+    Write-Step "前端产物已复制到 embed 目录"
+}
+
 # ── Launch the Go Controller ────────────────────────────────────────
 # The Controller's in-process inference manager takes care of
 # starting / supervising the local Python TTS & ASR model services

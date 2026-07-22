@@ -17,7 +17,7 @@ const singletonID = 1
 // LoadOrMigrate returns database-owned runtime settings. On first boot it
 // imports the effective legacy configuration (including environment overrides)
 // and immediately stores a routing-free snapshot; model routing is migrated by
-// modelcatalog and overlaid afterwards.
+// MigrateLegacy and overlaid afterwards.
 func LoadOrMigrate(db *database.DB, legacy config.Config) (config.Config, error) {
 	var row database.RuntimeConfig
 	err := db.First(&row, "id = ?", singletonID).Error

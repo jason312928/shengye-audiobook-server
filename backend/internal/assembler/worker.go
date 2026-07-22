@@ -23,7 +23,6 @@ import (
 	"audiobook/backend/internal/database"
 	"audiobook/backend/internal/domain"
 	"audiobook/backend/internal/media"
-	"audiobook/backend/internal/queue"
 	"audiobook/backend/internal/taskruntime"
 
 	"go.uber.org/zap"
@@ -31,9 +30,9 @@ import (
 )
 
 // Task is the subset of database.Task the worker uses.
-type Task = queue.Task
+type Task = database.Task
 
-// Queue is the subset of queue.Manager the worker uses.
+// Queue is the subset of database.Queue the worker uses.
 type Queue interface {
 	ClaimTask(kind, workerID string) (Task, error)
 	RenewTaskLease(id, workerID string) error
@@ -75,7 +74,7 @@ type ChapterOut struct {
 // Options wires the worker up.
 type Options struct {
 	Cfg      config.Config
-	Queue    *queue.Manager
+	Queue    *database.Queue
 	DB       *database.DB
 	Workflow *controller.Controller
 	Log      *zap.Logger

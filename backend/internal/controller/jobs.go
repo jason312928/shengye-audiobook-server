@@ -12,7 +12,6 @@ import (
 	"audiobook/backend/internal/config"
 	"audiobook/backend/internal/database"
 	"audiobook/backend/internal/domain"
-	"audiobook/backend/internal/queue"
 
 	"gorm.io/gorm"
 )
@@ -22,11 +21,11 @@ import (
 type Controller struct {
 	Config config.Config
 	DB     *database.DB
-	Queue  *queue.Manager
+	Queue  *database.Queue
 }
 
 // New wires the application controller with its dependencies.
-func New(cfg config.Config, db *database.DB, q *queue.Manager) *Controller {
+func New(cfg config.Config, db *database.DB, q *database.Queue) *Controller {
 	return &Controller{Config: cfg, DB: db, Queue: q}
 }
 
@@ -56,9 +55,9 @@ func (j *Controller) CreateSegmentTasks(jobID string, options domain.GenerationO
 		return err
 	}
 	optionsJSON, _ := encodeOptions(options)
-	payloads := make([]queue.SegmentPayload, 0, len(segs))
+	payloads := make([]database.SegmentPayload, 0, len(segs))
 	for _, s := range segs {
-		payloads = append(payloads, queue.SegmentPayload{
+		payloads = append(payloads, database.SegmentPayload{
 			SegmentID: s.ID, JobID: jobID, GlobalPosition: s.GlobalPosition,
 			ModelText: s.ModelText, InputHash: s.InputHash,
 			OptionsJSON: string(optionsJSON), WorkDir: job.WorkDir,
@@ -204,7 +203,7 @@ func (j *Controller) RegenerateSegment(segmentID, modelText, inputHash string) (
 	if err != nil {
 		return jobID, err
 	}
-	if err := j.Queue.EnqueueSegment(segmentID, jobID, queue.SegmentPayload{
+	if err := j.Queue.EnqueueSegment(segmentID, jobID, database.SegmentPayload{
 		SegmentID: segmentID, JobID: jobID, GlobalPosition: globalPosition,
 		ModelText: modelText, InputHash: inputHash, WorkDir: detail.WorkDir,
 		OptionsJSON: string(optionsJSON),
