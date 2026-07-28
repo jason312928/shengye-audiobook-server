@@ -11,7 +11,7 @@ require_command() {
   }
 }
 
-for command in go python3 node corepack ffmpeg ffprobe; do
+for command in go python3 dotnet ffmpeg ffprobe; do
   require_command "$command"
 done
 
@@ -28,12 +28,11 @@ export UV_DEFAULT_INDEX="${PYPI_INDEX_URL:-https://mirrors.nju.edu.cn/pypi/web/s
 
 mkdir -p "$project_dir/bin"
 
-echo "[1/3] 构建前端"
-(
-  cd "$project_dir/frontend"
-  corepack pnpm install --frozen-lockfile
-  corepack pnpm run build
-)
+echo "[1/4] 构建 Avalonia WASM 前端"
+rm -rf "$project_dir/.artifacts/browser" "$project_dir/frontend/dist"
+dotnet publish "$project_dir/desktop/src/Audiobook.Browser/Audiobook.Browser.csproj" \
+  -c Release -o "$project_dir/.artifacts/browser" -p:SkipBundledBackendBuild=true
+cp -r "$project_dir/.artifacts/browser/wwwroot" "$project_dir/frontend/dist"
 
 echo "[2/4] 复制前端构建产物到 embed 目录"
 rm -rf "$project_dir/backend/internal/webui/dist"

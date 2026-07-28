@@ -1,0 +1,17 @@
+<Window
+    x:Class="Audiobook.Desktop.Views.MainWindow"
+    x:DataType="vm:MainViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Audiobook.Desktop.ViewModels"
+    xmlns:views="using:Audiobook.Desktop.Views"
+    xmlns:text="using:Audiobook.Application.Localization"
+    Width="1120"
+    Height="740"
+    MinWidth="940"
+    MinHeight="620"
+    WindowStartupLocation="CenterScreen"
+    Title="{x:Static text:UiText.AppName}"
+    Icon="/Assets/audiobook.ico">
+  <views:MainView />
+</Window>

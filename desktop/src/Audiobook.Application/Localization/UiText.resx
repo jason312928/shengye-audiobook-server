@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="AppName" xml:space="preserve"><value>Audiobook</value></data>
+  <data name="Workspace" xml:space="preserve"><value>有声书工作台</value></data>
+  <data name="Navigation" xml:space="preserve"><value>工作区</value></data>
+  <data name="CurrentServer" xml:space="preserve"><value>当前服务器</value></data>
+  <data name="EmptyStateHint" xml:space="preserve"><value>数据同步后，内容会显示在这里</value></data>
+  <data name="ConnectionError" xml:space="preserve"><value>连接异常</value></data>
+  <data name="ProfileSettings" xml:space="preserve"><value>连接配置</value></data>
+  <data name="ProfileSettingsHint" xml:space="preserve"><value>管理服务器地址与访问凭据</value></data>
+  <data name="ServerListHint" xml:space="preserve"><value>选择一个配置进行编辑</value></data>
+  <data name="ServiceHealth" xml:space="preserve"><value>服务健康</value></data>
+  <data name="ServiceHealthHint" xml:space="preserve"><value>查看后端组件的当前状态</value></data>
+  <data name="Bookshelf" xml:space="preserve"><value>书架</value></data>
+  <data name="EditBook" xml:space="preserve"><value>编辑书籍</value></data>
+  <data name="CreateJob" xml:space="preserve"><value>新建任务</value></data>
+  <data name="Tasks" xml:space="preserve"><value>任务</value></data>
+  <data name="JobDetail" xml:space="preserve"><value>任务详情</value></data>
+  <data name="SegmentReview" xml:space="preserve"><value>片段审核</value></data>
+  <data name="Voices" xml:space="preserve"><value>声音</value></data>
+  <data name="Models" xml:space="preserve"><value>模型</value></data>
+  <data name="Settings" xml:space="preserve"><value>设置</value></data>
+  <data name="Server" xml:space="preserve"><value>服务器</value></data>
+  <data name="ServerConnections" xml:space="preserve"><value>服务器连接</value></data>
+  <data name="ServerNotSelected" xml:space="preserve"><value>未选择服务器</value></data>
+  <data name="StatusUnknown" xml:space="preserve"><value>未知</value></data>
+  <data name="StatusConnecting" xml:space="preserve"><value>连接中</value></data>
+  <data name="StatusOnline" xml:space="preserve"><value>在线</value></data>
+  <data name="StatusDegraded" xml:space="preserve"><value>部分可用</value></data>
+  <data name="StatusUnauthorized" xml:space="preserve"><value>认证失败</value></data>
+  <data name="StatusOffline" xml:space="preserve"><value>离线</value></data>
+  <data name="Reconnect" xml:space="preserve"><value>重新连接</value></data>
+  <data name="Search" xml:space="preserve"><value>搜索</value></data>
+  <data name="Back" xml:space="preserve"><value>返回</value></data>
+  <data name="Refresh" xml:space="preserve"><value>刷新</value></data>
+  <data name="NewServer" xml:space="preserve"><value>新建服务器</value></data>
+  <data name="TestConnection" xml:space="preserve"><value>测试连接</value></data>
+  <data name="Save" xml:space="preserve"><value>保存</value></data>
+  <data name="Name" xml:space="preserve"><value>名称</value></data>
+  <data name="ServerAddress" xml:space="preserve"><value>服务器地址</value></data>
+  <data name="BearerToken" xml:space="preserve"><value>Bearer Token</value></data>
+  <data name="KeepExistingToken" xml:space="preserve"><value>留空则保留现有 Token</value></data>
+  <data name="DevelopmentCertificate" xml:space="preserve"><value>开发证书</value></data>
+  <data name="AllowInvalidCertificate" xml:space="preserve"><value>允许无效证书</value></data>
+  <data name="SavedServers" xml:space="preserve"><value>已保存服务器</value></data>
+  <data name="HealthComponents" xml:space="preserve"><value>健康组件</value></data>
+  <data name="Component" xml:space="preserve"><value>组件</value></data>
+  <data name="Status" xml:space="preserve"><value>状态</value></data>
+  <data name="Detail" xml:space="preserve"><value>详情</value></data>
+  <data name="LocalServer" xml:space="preserve"><value>本机服务器</value></data>
+  <data name="BookshelfEmpty" xml:space="preserve"><value>书架中暂无书籍</value></data>
+  <data name="SelectBookToEdit" xml:space="preserve"><value>请选择要编辑的书籍</value></data>
+  <data name="SelectBookToCreateJob" xml:space="preserve"><value>请先从书架选择一本书</value></data>
+  <data name="TasksEmpty" xml:space="preserve"><value>当前没有任务</value></data>
+  <data name="SelectJob" xml:space="preserve"><value>请选择一个任务</value></data>
+  <data name="ReviewEmpty" xml:space="preserve"><value>当前没有待审核片段</value></data>
+  <data name="VoicesEmpty" xml:space="preserve"><value>当前没有自定义声音</value></data>
+  <data name="ModelsEmpty" xml:space="preserve"><value>当前没有模型配置</value></data>
+  <data name="SettingsEmpty" xml:space="preserve"><value>没有可编辑的运行设置</value></data>
+  <data name="PageUnavailable" xml:space="preserve"><value>无法显示当前页面</value></data>
+  <data name="ProfileSaved" xml:space="preserve"><value>服务器配置已保存</value></data>
+  <data name="TestingConnection" xml:space="preserve"><value>正在测试连接</value></data>
+  <data name="ConnectionTestCompleted" xml:space="preserve"><value>连接测试完成</value></data>
+  <data name="PartialServicesUnavailable" xml:space="preserve"><value>部分服务不可用</value></data>
+  <data name="TokenInvalid" xml:space="preserve"><value>Token 无效或已失效</value></data>
+  <data name="TokenForbidden" xml:space="preserve"><value>当前 Token 无权访问服务器</value></data>
+  <data name="NoServerSelected" xml:space="preserve"><value>尚未选择服务器</value></data>
+  <data name="CannotConnect" xml:space="preserve"><value>无法连接服务器</value></data>
+  <data name="ServerAddressInvalid" xml:space="preserve"><value>服务器地址格式无效</value></data>
+  <data name="ProfileNotFound" xml:space="preserve"><value>服务器配置不存在</value></data>
+  <data name="ProfileIdInvalid" xml:space="preserve"><value>服务器 ID 无效</value></data>
+  <data name="ProfileNameRequired" xml:space="preserve"><value>服务器名称不能为空</value></data>
+  <data name="AbsoluteUriRequired" xml:space="preserve"><value>服务器地址必须是绝对 URI</value></data>
+  <data name="HttpOrHttpsRequired" xml:space="preserve"><value>服务器地址只支持 HTTP 或 HTTPS</value></data>
+  <data name="RemoteHttpsRequired" xml:space="preserve"><value>非本机服务器必须使用 HTTPS</value></data>
+  <data name="UriQueryNotAllowed" xml:space="preserve"><value>服务器地址不能包含查询参数或片段</value></data>
+  <data name="CredentialReferenceRequired" xml:space="preserve"><value>凭据引用不能为空</value></data>
+  <data name="InvalidCertificateForbidden" xml:space="preserve"><value>正式模式不允许忽略无效证书</value></data>
+  <data name="ConnectionTimeout" xml:space="preserve"><value>连接服务器超时</value></data>
+  <data name="EmptyServerResponse" xml:space="preserve"><value>服务器返回了空响应</value></data>
+  <data name="RequestFailed" xml:space="preserve"><value>请求失败</value></data>
+  <data name="CredentialStoreUnavailable" xml:space="preserve"><value>系统凭据服务不可用；本次启动需要重新输入 Token</value></data>
+  <data name="CredentialOperationRejected" xml:space="preserve"><value>系统凭据服务拒绝了操作</value></data>
+  <data name="AudioUnavailable" xml:space="preserve"><value>音频播放将在质量审核阶段启用</value></data>
+  <data name="RequestUriRequired" xml:space="preserve"><value>请求 URI 不能为空</value></data>
+  <data name="ServerResponseInvalid" xml:space="preserve"><value>服务器响应格式无效</value></data>
+  <data name="CredentialProcessStartFailed" xml:space="preserve"><value>无法启动系统凭据服务</value></data>
+  <data name="WindowsCredentialReadFailed" xml:space="preserve"><value>Windows Credential Manager 读取失败</value></data>
+  <data name="WindowsCredentialWriteFailed" xml:space="preserve"><value>Windows Credential Manager 写入失败</value></data>
+  <data name="WindowsCredentialDeleteFailed" xml:space="preserve"><value>Windows Credential Manager 删除失败</value></data>
+</root>

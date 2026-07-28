@@ -1,0 +1,35 @@
+<UserControl x:Class="Audiobook.Desktop.Views.MainView"
+    x:DataType="vm:MainViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Audiobook.Desktop.ViewModels"
+    xmlns:text="using:Audiobook.Application.Localization"
+    xmlns:local="using:Audiobook.Desktop">
+  <UserControl.DataTemplates><local:ViewLocator /></UserControl.DataTemplates>
+  <Grid RowDefinitions="62,54,*,32">
+    <Border Grid.Row="0" Classes="toolbar">
+      <Grid Margin="18,0" ColumnDefinitions="Auto,12,*,Auto,8,Auto" VerticalAlignment="Center">
+        <Border Classes="icon-tile"><TextBlock Text="A" FontSize="20" FontWeight="DemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+        <StackPanel Grid.Column="2" VerticalAlignment="Center"><TextBlock Text="{Binding PageTitle}" Classes="page-title" /><TextBlock Text="{Binding ServerName}" Classes="subtle" /></StackPanel>
+        <Border Grid.Column="3" Classes="status-pill"><StackPanel Orientation="Horizontal" Spacing="7"><Border Width="7" Height="7" CornerRadius="4" Background="{DynamicResource AppAccentBrush}" /><TextBlock Text="{Binding ConnectionStatus}" /></StackPanel></Border>
+        <Button Grid.Column="5" Classes="Flat shell-icon" Command="{Binding RefreshCurrentPageCommand}" ToolTip.Tip="刷新"><TextBlock Text="刷新" /></Button>
+      </Grid>
+    </Border>
+    <Border Grid.Row="1" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,0,0,1">
+      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+        <StackPanel Orientation="Horizontal" Margin="12,5" Spacing="3">
+          <ToggleButton Classes="browser-nav" Command="{Binding ShowBookshelfCommand}" IsChecked="{Binding IsBookshelfActive}"><TextBlock Text="书架" /></ToggleButton>
+          <ToggleButton Classes="browser-nav" Command="{Binding ShowTasksCommand}" IsChecked="{Binding IsTasksActive}"><TextBlock Text="任务" /></ToggleButton>
+          <ToggleButton Classes="browser-nav" Command="{Binding ShowVoicesCommand}" IsChecked="{Binding IsVoicesActive}"><TextBlock Text="声音" /></ToggleButton>
+          <ToggleButton Classes="browser-nav" Command="{Binding ShowModelsCommand}" IsChecked="{Binding IsModelsActive}"><TextBlock Text="模型" /></ToggleButton>
+          <ToggleButton Classes="browser-nav" Command="{Binding ShowSettingsCommand}" IsChecked="{Binding IsSettingsActive}"><TextBlock Text="设置" /></ToggleButton>
+          <ToggleButton Classes="browser-nav" Command="{Binding ShowConnectionsCommand}" IsChecked="{Binding IsConnectionsActive}"><TextBlock Text="连接" /></ToggleButton>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+    <ContentControl Grid.Row="2" Content="{Binding CurrentPage}" />
+    <Border Grid.Row="3" Background="{DynamicResource AppSurfaceAltBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,1,0,0">
+      <Grid Margin="16,0" ColumnDefinitions="*,Auto" VerticalAlignment="Center"><TextBlock Text="Audiobook Avalonia WASM" Classes="subtle" /><TextBlock Grid.Column="1" Text="{Binding StatusMessage}" Foreground="{DynamicResource AppDangerBrush}" TextTrimming="CharacterEllipsis" /></Grid>
+    </Border>
+  </Grid>
+</UserControl>

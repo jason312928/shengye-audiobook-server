@@ -1,7 +1,7 @@
 param(
     [string]$Python = "",
     [string]$Go = "go",
-    [string]$Pnpm = "pnpm",
+    [string]$Dotnet = "dotnet",
     [switch]$SkipFrontendBuild
 )
 
@@ -10,6 +10,8 @@ $projectDir = $PSScriptRoot
 $configFile = Join-Path $projectDir "config.yaml"
 $envFile = Join-Path $projectDir ".env"
 $frontendDir = Join-Path $projectDir "frontend"
+$browserProject = Join-Path $projectDir "desktop\src\Audiobook.Browser\Audiobook.Browser.csproj"
+$browserPublish = Join-Path $projectDir "desktop\artifacts\browser"
 
 function Resolve-AudiobookCommand {
     param([string]$Command, [string]$Label)
@@ -88,20 +90,16 @@ if ($Python) {
 }
 
 if (-not $SkipFrontendBuild) {
-    $viteBin = Join-Path $frontendDir "node_modules\.bin\vite.cmd"
-    $vueTscBin = Join-Path $frontendDir "node_modules\.bin\vue-tsc.cmd"
-    if (-not (Test-Path -LiteralPath $viteBin) -or -not (Test-Path -LiteralPath $vueTscBin)) {
-        $pnpmPath = Resolve-AudiobookCommand -Command $Pnpm -Label "pnpm"
-        Write-Step "安装前端依赖"
-        & $pnpmPath -C $frontendDir install --frozen-lockfile
-        if ($LASTEXITCODE -ne 0) { throw "前端依赖安装失败" }
-    }
+    $dotnetPath = Resolve-AudiobookCommand -Command $Dotnet -Label ".NET SDK"
+    Write-Step "发布 Avalonia WASM 前端"
+    & $dotnetPath publish $browserProject -c Release -o $browserPublish -p:SkipBundledBackendBuild=true
+    if ($LASTEXITCODE -ne 0) { throw "Avalonia WASM 前端构建失败" }
 
-    Write-Step "构建前端"
-    & $vueTscBin --noEmit -p (Join-Path $frontendDir "tsconfig.app.json")
-    if ($LASTEXITCODE -ne 0) { throw "前端类型检查失败" }
-    & $viteBin build $frontendDir
-    if ($LASTEXITCODE -ne 0) { throw "前端构建失败" }
+    $frontendDist = Join-Path $frontendDir "dist"
+    if (Test-Path -LiteralPath $frontendDist) {
+        Remove-Item -LiteralPath $frontendDist -Recurse -Force
+    }
+    Copy-Item -LiteralPath (Join-Path $browserPublish "wwwroot") -Destination $frontendDist -Recurse
 } else {
     Write-Step "已跳过前端构建（-SkipFrontendBuild）"
 }

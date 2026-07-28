@@ -31,28 +31,22 @@ func (a *API) static(r *gin.Engine) {
 
 // serveStaticDir serves SPA assets from a directory on disk.
 func (a *API) serveStaticDir(r *gin.Engine, root string) {
-	r.GET("/assets/*path", func(c *gin.Context) {
-		rel := strings.TrimPrefix(c.Param("path"), "/")
-		p, e := security.EnsureWithin(filepath.Join(root, "assets"), filepath.Join(root, "assets", rel))
-		if e == nil {
-			if st, e := os.Stat(p); e == nil && !st.IsDir() {
-				c.Header("Cache-Control", "public, max-age=31536000, immutable")
-				c.File(p)
-				return
-			}
-		}
-		if strings.HasPrefix(rel, "index-") && strings.HasSuffix(rel, ".js") {
-			c.Header("Cache-Control", "no-store")
-			c.Data(200, "text/javascript", []byte("const u=new URL(location.href);u.searchParams.set('_frontend',Date.now().toString());location.replace(u);"))
-			return
-		}
-		c.Header("Cache-Control", "no-store")
-		detail(c, 404, "静态文件不存在")
-	})
 	r.NoRoute(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
 			detail(c, 404, "Not Found")
 			return
+		}
+		rel := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(c.Request.URL.Path)), "/")
+		if rel != "" && rel != "." {
+			p, e := security.EnsureWithin(root, filepath.Join(root, filepath.FromSlash(rel)))
+			if e == nil {
+				if st, statErr := os.Stat(p); statErr == nil && !st.IsDir() {
+					setStaticCache(c, rel)
+					c.Header("Content-Type", contentTypeFor(rel))
+					c.File(p)
+					return
+				}
+			}
 		}
 		p := filepath.Join(root, "index.html")
 		c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -78,27 +72,18 @@ func (a *API) serveEmbedded(r *gin.Engine) {
 	if _, err := fs.Stat(sub, "index.html"); err != nil {
 		return
 	}
-	r.GET("/assets/*path", func(c *gin.Context) {
-		rel := strings.TrimPrefix(c.Param("path"), "/")
-		if rel != "" {
-			if data, e := fs.ReadFile(sub, "assets/"+rel); e == nil {
-				c.Header("Cache-Control", "public, max-age=31536000, immutable")
-				c.Data(200, contentTypeFor(rel), data)
-				return
-			}
-		}
-		if strings.HasPrefix(rel, "index-") && strings.HasSuffix(rel, ".js") {
-			c.Header("Cache-Control", "no-store")
-			c.Data(200, "text/javascript", []byte("const u=new URL(location.href);u.searchParams.set('_frontend',Date.now().toString());location.replace(u);"))
-			return
-		}
-		c.Header("Cache-Control", "no-store")
-		detail(c, 404, "静态文件不存在")
-	})
 	r.NoRoute(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
 			detail(c, 404, "Not Found")
 			return
+		}
+		rel := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(c.Request.URL.Path)), "/")
+		if rel != "" && rel != "." && !strings.HasPrefix(rel, "../") {
+			if data, readErr := fs.ReadFile(sub, rel); readErr == nil {
+				setStaticCache(c, rel)
+				c.Data(200, contentTypeFor(rel), data)
+				return
+			}
 		}
 		data, e := fs.ReadFile(sub, "index.html")
 		if e != nil {
@@ -116,8 +101,26 @@ func (a *API) serveEmbedded(r *gin.Engine) {
 // result is used when serving embedded assets via c.Data, which
 // does not infer the content type automatically.
 func contentTypeFor(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".wasm":
+		return "application/wasm"
+	case ".js", ".mjs":
+		return "text/javascript; charset=utf-8"
+	case ".json":
+		return "application/json; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	}
 	if ct := mime.TypeByExtension(filepath.Ext(name)); ct != "" {
 		return ct
 	}
 	return "application/octet-stream"
+}
+
+func setStaticCache(c *gin.Context, name string) {
+	if strings.HasPrefix(name, "_framework/") {
+		c.Header("Cache-Control", "public, max-age=31536000, immutable")
+		return
+	}
+	c.Header("Cache-Control", "no-cache")
 }

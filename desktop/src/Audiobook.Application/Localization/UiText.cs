@@ -1,0 +1,102 @@
+using System.Globalization;
+using System.Resources;
+
+namespace Audiobook.Application.Localization;
+
+public static class UiText
+{
+    private static readonly ResourceManager Resources = new(
+        "Audiobook.Application.Localization.UiText",
+        typeof(UiText).Assembly);
+
+    public static string Get(string key) => Resources.GetString(key, CultureInfo.CurrentUICulture) ?? key;
+
+    public static string AppName => Get(nameof(AppName));
+    public static string Workspace => Get(nameof(Workspace));
+    public static string Navigation => Get(nameof(Navigation));
+    public static string CurrentServer => Get(nameof(CurrentServer));
+    public static string EmptyStateHint => Get(nameof(EmptyStateHint));
+    public static string ConnectionError => Get(nameof(ConnectionError));
+    public static string ProfileSettings => Get(nameof(ProfileSettings));
+    public static string ProfileSettingsHint => Get(nameof(ProfileSettingsHint));
+    public static string ServerListHint => Get(nameof(ServerListHint));
+    public static string ServiceHealth => Get(nameof(ServiceHealth));
+    public static string ServiceHealthHint => Get(nameof(ServiceHealthHint));
+    public static string Bookshelf => Get(nameof(Bookshelf));
+    public static string EditBook => Get(nameof(EditBook));
+    public static string CreateJob => Get(nameof(CreateJob));
+    public static string Tasks => Get(nameof(Tasks));
+    public static string JobDetail => Get(nameof(JobDetail));
+    public static string SegmentReview => Get(nameof(SegmentReview));
+    public static string Voices => Get(nameof(Voices));
+    public static string Models => Get(nameof(Models));
+    public static string Settings => Get(nameof(Settings));
+    public static string Server => Get(nameof(Server));
+    public static string ServerConnections => Get(nameof(ServerConnections));
+    public static string ServerNotSelected => Get(nameof(ServerNotSelected));
+    public static string StatusUnknown => Get(nameof(StatusUnknown));
+    public static string StatusConnecting => Get(nameof(StatusConnecting));
+    public static string StatusOnline => Get(nameof(StatusOnline));
+    public static string StatusDegraded => Get(nameof(StatusDegraded));
+    public static string StatusUnauthorized => Get(nameof(StatusUnauthorized));
+    public static string StatusOffline => Get(nameof(StatusOffline));
+    public static string Reconnect => Get(nameof(Reconnect));
+    public static string Search => Get(nameof(Search));
+    public static string Back => Get(nameof(Back));
+    public static string Refresh => Get(nameof(Refresh));
+    public static string NewServer => Get(nameof(NewServer));
+    public static string TestConnection => Get(nameof(TestConnection));
+    public static string Save => Get(nameof(Save));
+    public static string Name => Get(nameof(Name));
+    public static string ServerAddress => Get(nameof(ServerAddress));
+    public static string BearerToken => Get(nameof(BearerToken));
+    public static string KeepExistingToken => Get(nameof(KeepExistingToken));
+    public static string DevelopmentCertificate => Get(nameof(DevelopmentCertificate));
+    public static string AllowInvalidCertificate => Get(nameof(AllowInvalidCertificate));
+    public static string SavedServers => Get(nameof(SavedServers));
+    public static string HealthComponents => Get(nameof(HealthComponents));
+    public static string Component => Get(nameof(Component));
+    public static string Status => Get(nameof(Status));
+    public static string Detail => Get(nameof(Detail));
+    public static string LocalServer => Get(nameof(LocalServer));
+    public static string BookshelfEmpty => Get(nameof(BookshelfEmpty));
+    public static string SelectBookToEdit => Get(nameof(SelectBookToEdit));
+    public static string SelectBookToCreateJob => Get(nameof(SelectBookToCreateJob));
+    public static string TasksEmpty => Get(nameof(TasksEmpty));
+    public static string SelectJob => Get(nameof(SelectJob));
+    public static string ReviewEmpty => Get(nameof(ReviewEmpty));
+    public static string VoicesEmpty => Get(nameof(VoicesEmpty));
+    public static string ModelsEmpty => Get(nameof(ModelsEmpty));
+    public static string SettingsEmpty => Get(nameof(SettingsEmpty));
+    public static string PageUnavailable => Get(nameof(PageUnavailable));
+    public static string ProfileSaved => Get(nameof(ProfileSaved));
+    public static string TestingConnection => Get(nameof(TestingConnection));
+    public static string ConnectionTestCompleted => Get(nameof(ConnectionTestCompleted));
+    public static string PartialServicesUnavailable => Get(nameof(PartialServicesUnavailable));
+    public static string TokenInvalid => Get(nameof(TokenInvalid));
+    public static string TokenForbidden => Get(nameof(TokenForbidden));
+    public static string NoServerSelected => Get(nameof(NoServerSelected));
+    public static string CannotConnect => Get(nameof(CannotConnect));
+    public static string ServerAddressInvalid => Get(nameof(ServerAddressInvalid));
+    public static string ProfileNotFound => Get(nameof(ProfileNotFound));
+    public static string ProfileIdInvalid => Get(nameof(ProfileIdInvalid));
+    public static string ProfileNameRequired => Get(nameof(ProfileNameRequired));
+    public static string AbsoluteUriRequired => Get(nameof(AbsoluteUriRequired));
+    public static string HttpOrHttpsRequired => Get(nameof(HttpOrHttpsRequired));
+    public static string RemoteHttpsRequired => Get(nameof(RemoteHttpsRequired));
+    public static string UriQueryNotAllowed => Get(nameof(UriQueryNotAllowed));
+    public static string CredentialReferenceRequired => Get(nameof(CredentialReferenceRequired));
+    public static string InvalidCertificateForbidden => Get(nameof(InvalidCertificateForbidden));
+    public static string ConnectionTimeout => Get(nameof(ConnectionTimeout));
+    public static string EmptyServerResponse => Get(nameof(EmptyServerResponse));
+    public static string RequestFailed => Get(nameof(RequestFailed));
+    public static string CredentialStoreUnavailable => Get(nameof(CredentialStoreUnavailable));
+    public static string CredentialOperationRejected => Get(nameof(CredentialOperationRejected));
+    public static string AudioUnavailable => Get(nameof(AudioUnavailable));
+    public static string RequestUriRequired => Get(nameof(RequestUriRequired));
+    public static string ServerResponseInvalid => Get(nameof(ServerResponseInvalid));
+    public static string CredentialProcessStartFailed => Get(nameof(CredentialProcessStartFailed));
+    public static string WindowsCredentialReadFailed => Get(nameof(WindowsCredentialReadFailed));
+    public static string WindowsCredentialWriteFailed => Get(nameof(WindowsCredentialWriteFailed));
+    public static string WindowsCredentialDeleteFailed => Get(nameof(WindowsCredentialDeleteFailed));
+}

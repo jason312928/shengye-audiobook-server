@@ -1,0 +1,11 @@
+[
+  {
+    "Name": "Audiobook Desktop",
+    "Projects": [
+      {
+        "Path": "src\\Audiobook.Desktop\\Audiobook.Desktop.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]

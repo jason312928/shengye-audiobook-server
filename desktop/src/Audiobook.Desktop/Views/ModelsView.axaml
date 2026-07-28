@@ -1,0 +1,72 @@
+<UserControl x:Class="Audiobook.Desktop.Views.ModelsView"
+    x:DataType="vm:ModelsViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Audiobook.Desktop.ViewModels">
+  <Grid Margin="24" RowDefinitions="Auto,14,Auto,14,*">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel>
+        <TextBlock Text="模型" Classes="page-title" />
+        <TextBlock Text="配置 TTS 与 ASR 的本地或在线模型路由" Classes="subtle" />
+      </StackPanel>
+      <Button Grid.Column="1" Command="{Binding NewProfileCommand}" Classes="Accent">
+        <StackPanel Orientation="Horizontal" Spacing="7">
+          <TextBlock Text="新建模型" />
+        </StackPanel>
+      </Button>
+    </Grid>
+    <Border Grid.Row="2" Classes="error-bar" IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="模型操作失败" FontWeight="DemiBold"/><TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"/></StackPanel></Border>
+    <Grid Grid.Row="4" ColumnDefinitions="360,14,*">
+      <Border Classes="section-surface" Padding="14">
+        <ListBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:ModelProfileRow">
+              <Border Classes="review-row" Padding="12" Margin="0,3">
+                <Grid RowDefinitions="Auto,8,Auto">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Profile.Name}" FontWeight="DemiBold" />
+                      <TextBlock Text="{Binding RouteText}" Classes="subtle" />
+                    </StackPanel>
+                    <Border Grid.Column="1" Classes="status-pill" IsVisible="{Binding Profile.Active}">
+                      <TextBlock Text="已启用" />
+                    </Border>
+                  </Grid>
+                  <Grid Grid.Row="2" ColumnDefinitions="*,Auto,6,Auto">
+                    <TextBlock Text="{Binding Profile.Model}" TextTrimming="CharacterEllipsis" Classes="muted" />
+                    <Button Grid.Column="1" Command="{Binding ApplyCommand}" Classes="Outlined"><TextBlock Text="启用" /></Button>
+                    <Button Grid.Column="3" Command="{Binding DeleteCommand}" Classes="Flat"><TextBlock Text="{Binding DeleteLabel}" /></Button>
+                  </Grid>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+      <ScrollViewer Grid.Column="2">
+        <Border Classes="section-surface" Padding="18">
+          <StackPanel Spacing="14">
+            <TextBlock Text="模型配置" Classes="section-title" />
+            <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto">
+              <TextBlock Text="名称" /><TextBox Grid.Column="1" Text="{Binding Name}" />
+              <TextBlock Grid.Row="2" Text="类别" /><ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" />
+              <TextBlock Grid.Row="4" Text="用途" /><ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding Roles}" SelectedItem="{Binding Role}" />
+              <TextBlock Grid.Row="6" Text="接入方式" /><ComboBox Grid.Row="6" Grid.Column="1" ItemsSource="{Binding Providers}" SelectedItem="{Binding Provider}" />
+              <TextBlock Grid.Row="8" Text="模型 ID" /><TextBox Grid.Row="8" Grid.Column="1" Text="{Binding Model}" />
+              <TextBlock Grid.Row="10" Text="在线 API" /><TextBox Grid.Row="10" Grid.Column="1" Text="{Binding ApiUrl}" />
+              <TextBlock Grid.Row="12" Text="API Key" /><TextBox Grid.Row="12" Grid.Column="1" Text="{Binding ApiKey}" PasswordChar="●" />
+              <TextBlock Grid.Row="14" Text="本地地址" /><TextBox Grid.Row="14" Grid.Column="1" Text="{Binding LocalUrl}" />
+              <TextBlock Grid.Row="16" Text="本地模型" /><TextBox Grid.Row="16" Grid.Column="1" Text="{Binding LocalModel}" />
+              <TextBlock Grid.Row="18" Text="本地回落" /><ToggleSwitch Grid.Row="18" Grid.Column="1" IsChecked="{Binding FallbackLocal}" />
+              <TextBlock Grid.Row="20" Text="请求模板" /><TextBox Grid.Row="20" Grid.Column="1" Text="{Binding RequestTemplate}" AcceptsReturn="True" MinHeight="70" />
+              <TextBlock Grid.Row="22" Text="响应路径" /><TextBox Grid.Row="22" Grid.Column="1" Text="{Binding ResponsePath}" />
+            </Grid>
+            <Button HorizontalAlignment="Left" Command="{Binding SaveProfileCommand}" Classes="Accent">
+              <TextBlock Text="保存模型" />
+            </Button>
+          </StackPanel>
+        </Border>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
+</UserControl>

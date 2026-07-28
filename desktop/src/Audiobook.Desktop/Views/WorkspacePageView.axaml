@@ -1,0 +1,24 @@
+<UserControl
+    x:Class="Audiobook.Desktop.Views.WorkspacePageView"
+    x:DataType="vm:WorkspacePageViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:text="using:Audiobook.Application.Localization"
+    xmlns:vm="using:Audiobook.Desktop.ViewModels">
+  <Grid Margin="24">
+    <Border Width="440" MaxWidth="440" Padding="36,32" CornerRadius="8" Classes="section-card"
+            HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel HorizontalAlignment="Center" Spacing="12">
+        <Border Width="58" Height="58" CornerRadius="8" Background="{DynamicResource AppAccentSoftBrush}">
+          <TextBlock Text="A" FontSize="24" FontWeight="DemiBold"
+                     HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Foreground="{DynamicResource AppAccentBrush}" />
+        </Border>
+        <TextBlock Text="{Binding EmptyMessage}" FontSize="18" FontWeight="DemiBold"
+                   HorizontalAlignment="Center" TextAlignment="Center" />
+        <TextBlock Text="{x:Static text:UiText.EmptyStateHint}" Classes="muted"
+                   HorizontalAlignment="Center" TextAlignment="Center" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>
