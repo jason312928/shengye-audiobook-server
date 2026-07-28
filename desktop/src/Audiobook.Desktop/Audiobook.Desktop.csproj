@@ -1,27 +1,37 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Library</OutputType>
+    <OutputType>WinExe</OutputType>
+    <UseAppHost>true</UseAppHost>
     <RootNamespace>Audiobook.Desktop</RootNamespace>
-    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <EnableAotAnalyzer>true</EnableAotAnalyzer>
-    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
-    <IsAotCompatible>true</IsAotCompatible>
-    <ILLinkTreatWarningsAsErrors>false</ILLinkTreatWarningsAsErrors>
-    <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\Audiobook\Assets\audiobook.ico</ApplicationIcon>
   </PropertyGroup>
+
   <ItemGroup>
-    <ProjectReference Include="..\Audiobook.Application\Audiobook.Application.csproj" />
-    <ProjectReference Include="..\Audiobook.Infrastructure\Audiobook.Infrastructure.csproj" />
-    <PackageReference Include="Avalonia" />
-    <PackageReference Include="Avalonia.Fonts.Inter" />
-    <PackageReference Include="Avalonia.Themes.Fluent" />
-    <PackageReference Include="CommunityToolkit.Mvvm" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" />
-    <PackageReference Include="Serilog.Extensions.Hosting" />
-    <PackageReference Include="Serilog.Sinks.File" />
+    <PackageReference Include="Avalonia.Desktop" />
   </ItemGroup>
+
   <ItemGroup>
-    <AvaloniaResource Include="Assets\**" />
-    <Compile Remove="Program.cs" />
+    <ProjectReference Include="..\Audiobook\Audiobook.csproj" />
   </ItemGroup>
+
+  <Target Name="BuildBundledBackend"
+          AfterTargets="Build"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(SkipBundledBackendBuild)' != 'true' and $([MSBuild]::IsOSPlatform('Windows'))">
+    <MakeDir Directories="$(TargetDir)backend" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)\..\..\..\backend"
+          Command="go build -trimpath -ldflags &quot;-s -w&quot; -o &quot;$(TargetDir)backend\audiobook-backend.exe&quot; ." />
+  </Target>
+
+  <Target Name="BuildBundledBackendForPublish"
+          BeforeTargets="ComputeFilesToPublish"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(SkipBundledBackendBuild)' != 'true' and $([MSBuild]::IsOSPlatform('Windows'))">
+    <PropertyGroup><BundledBackendPublishPath>$(TargetDir)backend\audiobook-backend.exe</BundledBackendPublishPath></PropertyGroup>
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(BundledBackendPublishPath)">
+        <RelativePath>backend\audiobook-backend.exe</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

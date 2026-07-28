@@ -26,9 +26,9 @@
 
 ```text
 ┌──────────┐   HTTP    ┌──────────────────────────────────────────────┐
-│ 浏览器   │ ────────► │ Go Controller                                │
-└──────────┘           │  ├─ HTTP / 状态机 / 任务队列 / 静态文件          │
-                       │  ├─ TTS Worker (goroutine)                   │ ◄── SQLite WAL
+│ Desktop  │ ────────► │ Go Controller                                │
+│ / WASM   │           │  ├─ HTTP / 状态机 / 任务队列 / 静态文件          │
+└──────────┘           │  ├─ TTS Worker (goroutine)                   │ ◄── SQLite WAL
                        │  │     ├─ online → DashScope / OpenAI / 通用  │
                        │  │     │          （generic HTTP 模板 = 第三方）│
                        │  │     └─ local  → Python TTS 服务            │
@@ -175,6 +175,19 @@ curl -fsS http://127.0.0.1:8792/health
 ```
 
 浏览器访问 `http://<ip>:8787`
+
+### Avalonia 客户端
+
+桌面端按 Avalonia 官方 MVVM + Browser 模板组织：`Audiobook` 是共享 App，
+`Audiobook.Desktop` 和 `Audiobook.Browser` 是薄平台入口。两端共用全部 View、
+ViewModel 和 API 客户端，不依赖通用 Host、DI 容器或额外日志框架。
+
+```powershell
+cd desktop
+dotnet build Audiobook.slnx -p:SkipBundledBackendBuild=true
+dotnet run --project src/Audiobook.Desktop/Audiobook.Desktop.csproj
+dotnet run --project src/Audiobook.Browser/Audiobook.Browser.csproj
+```
 
 ### Supervisor 进程
 

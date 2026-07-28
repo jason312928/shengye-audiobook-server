@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Audiobook.Browser/Audiobook.Browser.csproj" />
+    <Project Path="src/Audiobook.Desktop/Audiobook.Desktop.csproj" />
+    <Project Path="src/Audiobook/Audiobook.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Audiobook.Desktop.Tests/Audiobook.Desktop.Tests.csproj" />
+    <Project Path="tests/Audiobook.Infrastructure.Tests/Audiobook.Infrastructure.Tests.csproj" />
+  </Folder>
+</Solution>

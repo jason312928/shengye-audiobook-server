@@ -1,0 +1,66 @@
+<UserControl x:Class="Audiobook.Desktop.Views.BookshelfView"
+    x:DataType="vm:BookshelfViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Audiobook.Desktop.ViewModels">
+  <Grid Margin="28,24" RowDefinitions="Auto,18,Auto,*">
+    <Grid ColumnDefinitions="*,Auto,8,Auto">
+      <StackPanel Spacing="3">
+        <TextBlock Text="书架" Classes="page-title" />
+        <TextBlock Text="整理原稿、章节和生成入口" Classes="muted" />
+      </StackPanel>
+      <Button Grid.Column="1" Classes="Outlined" Command="{Binding RefreshCommand}" ToolTip.Tip="刷新书架">
+        <TextBlock Text="刷新" />
+      </Button>
+      <Button Grid.Column="3" Classes="Accent" Command="{Binding ImportBookCommand}">
+        <StackPanel Orientation="Horizontal" Spacing="7"><TextBlock Text="＋"/><TextBlock Text="导入书籍"/></StackPanel>
+      </Button>
+    </Grid>
+
+    <Border Grid.Row="2" Classes="error-bar"
+            IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <Grid ColumnDefinitions="Auto,10,*">
+        <TextBlock Text="!" FontWeight="Bold" Foreground="{DynamicResource AppDangerBrush}" />
+        <TextBlock Grid.Column="2" Text="{Binding ErrorMessage}" TextWrapping="Wrap" />
+      </Grid>
+    </Border>
+
+    <ScrollViewer Grid.Row="3" Margin="0,16,0,0">
+      <ItemsControl ItemsSource="{Binding Books}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel ItemWidth="304" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:BookshelfRow">
+            <Border Classes="item-card" Margin="0,0,12,12" Padding="16" MinHeight="176">
+              <Grid RowDefinitions="Auto,*,Auto">
+                <Grid ColumnDefinitions="40,12,*">
+                  <Border Classes="icon-tile">
+                    <TextBlock Text="书" FontWeight="DemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <StackPanel Grid.Column="2" Spacing="2">
+                    <TextBlock Text="{Binding Book.Title}" FontSize="16" FontWeight="DemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Book.Author}" Classes="subtle" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Grid>
+                <StackPanel Grid.Row="1" Margin="0,13,0,14" Spacing="5">
+                  <TextBlock Text="{Binding Book.Description}" MaxLines="2" TextWrapping="Wrap" Classes="muted" />
+                  <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="{Binding Book.ChapterCount, StringFormat='{}{0} 章'}" Classes="subtle" />
+                    <TextBlock Text="{Binding DateText}" Classes="subtle" />
+                  </StackPanel>
+                </StackPanel>
+                <Grid Grid.Row="2" ColumnDefinitions="*,8,Auto">
+                  <Button Command="{Binding OpenCommand}" Classes="Accent"><TextBlock Text="打开" /></Button>
+                  <Button Grid.Column="2" Command="{Binding DeleteCommand}" Classes="Flat" ToolTip.Tip="删除书籍">
+                    <TextBlock Text="{Binding DeleteLabel}" />
+                  </Button>
+                </Grid>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

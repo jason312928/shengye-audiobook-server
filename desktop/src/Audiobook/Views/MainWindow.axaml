@@ -6,12 +6,13 @@
     xmlns:vm="using:Audiobook.Desktop.ViewModels"
     xmlns:views="using:Audiobook.Desktop.Views"
     xmlns:text="using:Audiobook.Application.Localization"
-    Width="1120"
-    Height="740"
-    MinWidth="940"
-    MinHeight="620"
+    Width="1240"
+    Height="800"
+    MinWidth="960"
+    MinHeight="640"
     WindowStartupLocation="CenterScreen"
     Title="{x:Static text:UiText.AppName}"
-    Icon="/Assets/audiobook.ico">
+    Icon="avares://Audiobook/Assets/audiobook.ico"
+    Background="{DynamicResource AppBackgroundBrush}">
   <views:MainView />
 </Window>

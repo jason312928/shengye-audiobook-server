@@ -1,49 +1,14 @@
 using Audiobook.Application.Abstractions;
 using Audiobook.Application.Models;
 using Audiobook.Desktop;
-using Audiobook.Desktop.Navigation;
-using Audiobook.Desktop.Services;
-using Audiobook.Desktop.ViewModels;
-using Audiobook.Infrastructure.Api;
-using Audiobook.Infrastructure.Configuration;
-using Audiobook.Infrastructure.Services;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
 namespace Audiobook.Browser;
 
 internal static class BrowserBootstrapper
 {
-    public static IHost BuildHost(Uri origin)
-    {
-        var builder = Host.CreateApplicationBuilder();
-        builder.Services.AddSingleton<IServerProfileService>(new BrowserServerProfileService(origin));
-        builder.Services.AddSingleton<ICredentialStore, BrowserCredentialStore>();
-        builder.Services.AddSingleton<IActiveServerContext, ActiveServerContext>();
-        builder.Services.AddSingleton(new HttpClient());
-        builder.Services.AddSingleton<IAudiobookApiClient, AudiobookApiClient>();
-        builder.Services.AddSingleton<ITaskMonitorService, TaskMonitorService>();
-        builder.Services.AddSingleton<IAudioPlaybackService, AudioPlaybackService>();
-        builder.Services.AddSingleton<BackendConnectionService>();
-        builder.Services.AddSingleton<IBackendConnectionService>(provider => provider.GetRequiredService<BackendConnectionService>());
-        builder.Services.AddHostedService(provider => provider.GetRequiredService<BackendConnectionService>());
-        builder.Services.AddSingleton<INavigationService, NavigationService>();
-        builder.Services.AddSingleton<IFileDialogService, FileDialogService>();
-        builder.Services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
-        builder.Services.AddSingleton<IRouteViewModelFactory, RouteViewModelFactory>();
-        builder.Services.AddSingleton<MainViewModel>();
-        builder.Services.AddTransient<BookshelfViewModel>();
-        builder.Services.AddTransient<BookEditorViewModel>();
-        builder.Services.AddTransient<CreateJobViewModel>();
-        builder.Services.AddTransient<TaskListViewModel>();
-        builder.Services.AddTransient<JobDetailViewModel>();
-        builder.Services.AddTransient<SegmentReviewViewModel>();
-        builder.Services.AddTransient<VoicesViewModel>();
-        builder.Services.AddTransient<ModelsViewModel>();
-        builder.Services.AddTransient<SettingsViewModel>();
-        builder.Services.AddTransient<ConnectionsViewModel>();
-        return builder.Build();
-    }
+    public static AppServices Build(Uri origin) => AppServices.CreateBrowser(
+        new BrowserServerProfileService(origin),
+        new BrowserCredentialStore());
 }
 
 internal sealed class BrowserServerProfileService : IServerProfileService

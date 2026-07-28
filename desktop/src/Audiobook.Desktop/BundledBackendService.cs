@@ -1,24 +1,20 @@
 using System.Diagnostics;
 using Audiobook.Infrastructure.Configuration;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 
-namespace Audiobook.Desktop.Services;
+namespace Audiobook.Desktop;
 
-internal sealed class BundledBackendService(
-    ClientDataDirectories directories,
-    ILogger<BundledBackendService> logger) : IHostedService, IDisposable
+internal sealed class BundledBackendService(ClientDataDirectories directories) : IDisposable
 {
     private Process? _process;
     private bool _stopping;
 
-    public Task StartAsync(CancellationToken cancellationToken)
+    public void Start()
     {
         var executable = Path.Combine(AppContext.BaseDirectory, "backend", "audiobook-backend.exe");
         if (!File.Exists(executable))
         {
-            logger.LogWarning("未找到内嵌 Go 后端：{BackendExecutable}", executable);
-            return Task.CompletedTask;
+            Trace.TraceInformation("未找到内嵌 Go 后端: {0}", executable);
+            return;
         }
 
         var backendData = Path.Combine(directories.Root, "backend");
@@ -48,26 +44,24 @@ internal sealed class BundledBackendService(
         {
             if (!process.Start())
             {
-                logger.LogWarning("内嵌 Go 后端未能启动");
+                Trace.TraceWarning("内嵌 Go 后端未能启动");
                 process.Dispose();
-                return Task.CompletedTask;
+                return;
             }
 
             _process = process;
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            logger.LogInformation("已启动内嵌 Go 后端，PID {ProcessId}", process.Id);
+            Trace.TraceInformation("已启动内嵌 Go 后端, PID {0}", process.Id);
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "启动内嵌 Go 后端失败");
+            Trace.TraceError("启动内嵌 Go 后端失败: {0}", exception);
             process.Dispose();
         }
-
-        return Task.CompletedTask;
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken)
+    public async Task StopAsync(CancellationToken cancellationToken = default)
     {
         _stopping = true;
         var process = _process;
@@ -83,11 +77,11 @@ internal sealed class BundledBackendService(
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Host shutdown has already reached its deadline.
+            // Application shutdown has already reached its deadline.
         }
         catch (Exception exception)
         {
-            logger.LogWarning(exception, "停止内嵌 Go 后端时发生错误");
+            Trace.TraceWarning("停止内嵌 Go 后端时发生错误: {0}", exception);
         }
     }
 
@@ -110,7 +104,7 @@ internal sealed class BundledBackendService(
     {
         if (!string.IsNullOrWhiteSpace(args.Data))
         {
-            logger.LogInformation("Go 后端：{BackendMessage}", args.Data);
+            Trace.TraceInformation("Go 后端: {0}", args.Data);
         }
     }
 
@@ -118,7 +112,7 @@ internal sealed class BundledBackendService(
     {
         if (!string.IsNullOrWhiteSpace(args.Data))
         {
-            logger.LogWarning("Go 后端：{BackendMessage}", args.Data);
+            Trace.TraceWarning("Go 后端: {0}", args.Data);
         }
     }
 
@@ -126,7 +120,7 @@ internal sealed class BundledBackendService(
     {
         if (sender is Process process && !_stopping)
         {
-            logger.LogWarning("内嵌 Go 后端已退出，退出码 {ExitCode}", process.ExitCode);
+            Trace.TraceWarning("内嵌 Go 后端已退出, 退出码 {0}", process.ExitCode);
         }
     }
 }

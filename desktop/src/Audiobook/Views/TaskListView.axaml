@@ -1,0 +1,54 @@
+<UserControl x:Class="Audiobook.Desktop.Views.TaskListView"
+    x:DataType="vm:TaskListViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Audiobook.Desktop.ViewModels">
+  <Grid Margin="28,24" RowDefinitions="Auto,18,Auto,14,Auto,*">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Spacing="3">
+        <TextBlock Text="任务" Classes="page-title" />
+        <TextBlock Text="生成进度每 3 秒自动同步" Classes="muted" />
+      </StackPanel>
+      <Button Grid.Column="1" Classes="Accent" Command="{Binding GoToBookshelfCommand}">
+        <StackPanel Orientation="Horizontal" Spacing="7"><TextBlock Text="＋"/><TextBlock Text="创建任务"/></StackPanel>
+      </Button>
+    </Grid>
+
+    <Border Grid.Row="2" Classes="error-bar"
+            IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" />
+    </Border>
+
+    <Border Grid.Row="4" Background="{DynamicResource AppSurfaceAltBrush}" CornerRadius="5" Padding="16,9">
+      <Grid ColumnDefinitions="*,120,190,120">
+        <TextBlock Text="书籍" Classes="subtle" />
+        <TextBlock Grid.Column="1" Text="状态" Classes="subtle" />
+        <TextBlock Grid.Column="2" Text="进度" Classes="subtle" />
+        <TextBlock Grid.Column="3" Text="更新时间" Classes="subtle" />
+      </Grid>
+    </Border>
+
+    <ScrollViewer Grid.Row="5" Margin="0,8,0,0">
+      <ItemsControl ItemsSource="{Binding Jobs}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:JobRow">
+            <Button Command="{Binding OpenCommand}" Classes="list-row">
+              <Grid ColumnDefinitions="*,120,190,120">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{Binding Job.Title}" FontWeight="DemiBold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Job.Author}" Classes="subtle" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <TextBlock Grid.Column="1" Text="{Binding Job.Status}" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="4">
+                  <ProgressBar Value="{Binding Job.Progress}" Maximum="1" Height="5" />
+                  <TextBlock Text="{Binding ProgressText}" Classes="subtle" />
+                </StackPanel>
+                <TextBlock Grid.Column="3" Text="{Binding UpdatedText}" Classes="subtle" VerticalAlignment="Center" />
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

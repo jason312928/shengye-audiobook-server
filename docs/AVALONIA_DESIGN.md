@@ -1,6 +1,6 @@
 # Avalonia Desktop 设计方案
 
-状态：Proposed
+状态：Implemented
 适用范围：Audiobook 原生桌面客户端
 目标平台：Windows、macOS、Linux
 服务端：现有 Go Controller + Python 推理服务 + SQLite
@@ -36,7 +36,7 @@ Avalonia Desktop 的定位是完整的原生操作界面。模型推理、任务
 - 不让桌面端直接调用 TTS/ASR Python 端口。
 - 第一阶段不实现完全离线的任务编辑和延迟提交。
 - 第一阶段不要求多用户协作、权限角色或云端账号体系。
-- 不把 Avalonia Browser/WASM 作为主要发布目标。
+- Browser/WASM 与桌面端共享同一套 View 和 ViewModel，不维护第二套管理界面。
 
 ## 4. 总体架构
 
@@ -72,14 +72,13 @@ flowchart LR
 |---|---|---|
 | UI | Avalonia | 原生跨平台桌面 UI |
 | MVVM | CommunityToolkit.Mvvm | 属性和命令源生成，复杂度较低 |
-| DI | Microsoft.Extensions.DependencyInjection | 应用级服务装配 |
-| 配置 | Microsoft.Extensions.Configuration | 非敏感客户端设置 |
-| HTTP | HttpClientFactory | 连接复用、Handler 管线、超时控制 |
+| 装配 | 显式 `AppServices` | 单一组合根，无容器和 Service Locator |
+| 配置 | JSON + 平台数据目录 | 非敏感客户端设置 |
+| HTTP | `HttpClient` + `DelegatingHandler` | 连接复用、认证管线、超时控制 |
 | JSON | System.Text.Json | DTO 使用显式序列化策略 |
-| 弹性 | Microsoft.Extensions.Http.Resilience 或 Polly | 只对安全请求自动重试 |
 | 列表 | Avalonia.Controls.DataGrid | 任务、模型、章节等密集数据 |
 | 音频 | LibVLCSharp.Avalonia | 跨平台片段试听 |
-| 日志 | Serilog | 本地结构化诊断日志 |
+| 日志 | `System.Diagnostics.Trace` | 保持平台兼容，避免额外宿主依赖 |
 | 测试 | xUnit + NSubstitute | ViewModel、服务与 API 适配测试 |
 
 第一版不引入 ReactiveUI。当前需求以页面状态、异步命令和服务端同步为主，
@@ -89,76 +88,55 @@ CommunityToolkit.Mvvm 足够。如果以后出现大量跨页面响应式数据�
 
 ```text
 desktop/
-├── Audiobook.Desktop.sln
+├── Audiobook.slnx
 ├── Directory.Build.props
 ├── src/
-│   ├── Audiobook.Desktop/
-│   │   ├── Program.cs
+│   ├── Audiobook/
 │   │   ├── App.axaml
 │   │   ├── App.axaml.cs
-│   │   ├── Views/
-│   │   ├── Controls/
-│   │   ├── Styles/
-│   │   ├── Converters/
-│   │   └── Assets/
-│   ├── Audiobook.Presentation/
+│   │   ├── AppServices.cs
+│   │   ├── Application/
+│   │   ├── Infrastructure/
 │   │   ├── ViewModels/
-│   │   ├── Navigation/
-│   │   ├── Dialogs/
-│   │   └── Notifications/
-│   ├── Audiobook.Application/
-│   │   ├── Abstractions/
-│   │   ├── Models/
-│   │   └── Services/
-│   └── Audiobook.Infrastructure/
-│       ├── Api/
-│       ├── Authentication/
-│       ├── Audio/
-│       ├── Configuration/
-│       ├── Downloads/
-│       └── Diagnostics/
+│   │   ├── Views/
+│   │   ├── Styles/
+│   │   └── Assets/
+│   ├── Audiobook.Desktop/
+│   │   ├── Program.cs
+│   │   └── app.manifest
+│   └── Audiobook.Browser/
+│       ├── Program.cs
+│       └── wwwroot/
 └── tests/
-    ├── Audiobook.Presentation.Tests/
+    ├── Audiobook.Desktop.Tests/
     └── Audiobook.Infrastructure.Tests/
 ```
 
 ### 6.1 依赖方向
 
 ```text
-Desktop          -> Presentation, Application, Infrastructure
-Presentation     -> Application
-Infrastructure   -> Application
-Application      -> 无其他本项目依赖
+Audiobook.Desktop -> Audiobook
+Audiobook.Browser -> Audiobook
+Audiobook         -> Avalonia, CommunityToolkit.Mvvm
 ```
 
-- `Desktop` 包含 Avalonia 入口、View、样式和平台装配。
-- `Presentation` 包含 ViewModel、导航模型、对话框请求和通知模型。
-- `Application` 定义客户端用例、接口和与 UI 无关的模型。
-- `Infrastructure` 实现 HTTP、凭据存储、下载和音频播放。
+- `Audiobook` 是官方模板中的共享 App，包含 View、ViewModel、模型和客户端服务。
+- `Audiobook.Desktop` 只负责桌面生命周期、平台清单和内嵌后端进程。
+- `Audiobook.Browser` 只负责 WASM 生命周期和浏览器会话配置。
+- `Application` 与 `Infrastructure` 保留为共享项目内部目录，而不是额外程序集边界。
 
 客户端不需要复制一套完整领域模型。DTO 和展示模型可以分开，但 Go 领域状态仍是权威定义。
 
 ## 7. 应用装配
 
-应用只有一个组合根，位于 `Program.cs` 或独立的 `Bootstrapper`。ViewModel 不通过
-Service Locator 获取依赖，也不直接 `new HttpClient()`。
+应用只有一个显式组合根 `AppServices`。ViewModel 不通过 Service Locator 获取依赖，
+桌面和 Browser 只传入各自的平台服务。
 
 ```csharp
-services.AddSingleton<IServerProfileService, ServerProfileService>();
-services.AddSingleton<ICredentialStore, PlatformCredentialStore>();
-services.AddSingleton<IBackendConnectionService, BackendConnectionService>();
-services.AddSingleton<ITaskMonitorService, TaskMonitorService>();
-services.AddSingleton<IAudioPlaybackService, VlcAudioPlaybackService>();
-services.AddSingleton<INavigationService, NavigationService>();
-
-services.AddTransient<BookshelfViewModel>();
-services.AddTransient<BookEditorViewModel>();
-services.AddTransient<CreateJobViewModel>();
-services.AddTransient<TaskListViewModel>();
-services.AddTransient<JobDetailViewModel>();
-services.AddTransient<VoicesViewModel>();
-services.AddTransient<ModelsViewModel>();
-services.AddTransient<SettingsViewModel>();
+var directories = new ClientDataDirectories();
+await using var services = AppServices.CreateDesktop(directories);
+App.Services = services;
+await services.StartAsync();
 ```
 
 ViewModel 默认按导航生命周期创建。连接服务、任务监控、音频播放和导航服务为单例。

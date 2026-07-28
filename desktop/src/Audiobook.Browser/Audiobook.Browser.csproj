@@ -6,7 +6,9 @@
     <RootNamespace>Audiobook.Browser</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Audiobook.Desktop\Audiobook.Desktop.csproj" />
     <PackageReference Include="Avalonia.Browser" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Audiobook\Audiobook.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,46 @@
+<Application
+    x:Class="Audiobook.Desktop.App"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="AppBackgroundBrush" Color="#F5F6F8" />
+          <SolidColorBrush x:Key="AppSurfaceBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="AppSurfaceAltBrush" Color="#EEF1F4" />
+          <SolidColorBrush x:Key="AppBorderBrush" Color="#D9DEE5" />
+          <SolidColorBrush x:Key="AppTextBrush" Color="#20242A" />
+          <SolidColorBrush x:Key="AppMutedTextBrush" Color="#68717D" />
+          <SolidColorBrush x:Key="AppAccentBrush" Color="#0F766E" />
+          <SolidColorBrush x:Key="AppAccentSoftBrush" Color="#DDF3F0" />
+          <SolidColorBrush x:Key="AppDangerBrush" Color="#B42318" />
+          <SolidColorBrush x:Key="AppDangerSoftBrush" Color="#FEE4E2" />
+          <SolidColorBrush x:Key="AppSuccessBrush" Color="#15803D" />
+          <SolidColorBrush x:Key="AppWarningBrush" Color="#A15C00" />
+          <SolidColorBrush x:Key="AppWarningSoftBrush" Color="#FFF1D6" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="AppBackgroundBrush" Color="#141619" />
+          <SolidColorBrush x:Key="AppSurfaceBrush" Color="#1C1F23" />
+          <SolidColorBrush x:Key="AppSurfaceAltBrush" Color="#25292E" />
+          <SolidColorBrush x:Key="AppBorderBrush" Color="#363C44" />
+          <SolidColorBrush x:Key="AppTextBrush" Color="#F0F2F4" />
+          <SolidColorBrush x:Key="AppMutedTextBrush" Color="#A4ADB8" />
+          <SolidColorBrush x:Key="AppAccentBrush" Color="#5EE0D1" />
+          <SolidColorBrush x:Key="AppAccentSoftBrush" Color="#173D3A" />
+          <SolidColorBrush x:Key="AppDangerBrush" Color="#FDA29B" />
+          <SolidColorBrush x:Key="AppDangerSoftBrush" Color="#4A2523" />
+          <SolidColorBrush x:Key="AppSuccessBrush" Color="#6EDB8F" />
+          <SolidColorBrush x:Key="AppWarningBrush" Color="#F4BE64" />
+          <SolidColorBrush x:Key="AppWarningSoftBrush" Color="#493719" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://Audiobook/Styles/Workspace.axaml" />
+  </Application.Styles>
+</Application>

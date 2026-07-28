@@ -1,5 +1,5 @@
 using Avalonia;
-using Microsoft.Extensions.Hosting;
+using Audiobook.Infrastructure.Configuration;
 
 namespace Audiobook.Desktop;
 
@@ -8,9 +8,12 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        using var host = Bootstrapper.BuildHost(args);
-        host.Start();
-        App.Services = host.Services;
+        var directories = new ClientDataDirectories();
+        var services = AppServices.CreateDesktop(directories);
+        using var backend = new BundledBackendService(directories);
+        backend.Start();
+        services.StartAsync().GetAwaiter().GetResult();
+        App.Services = services;
 
         try
         {
@@ -18,7 +21,8 @@ internal static class Program
         }
         finally
         {
-            host.StopAsync().GetAwaiter().GetResult();
+            backend.StopAsync().GetAwaiter().GetResult();
+            services.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }
 

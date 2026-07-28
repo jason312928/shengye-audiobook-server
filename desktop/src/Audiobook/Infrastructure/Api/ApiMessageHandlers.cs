@@ -4,7 +4,6 @@ using System.Reflection;
 using Audiobook.Application.Abstractions;
 using Audiobook.Application.Localization;
 using Audiobook.Application.Models;
-using Microsoft.Extensions.Logging;
 
 namespace Audiobook.Infrastructure.Api;
 
@@ -117,8 +116,7 @@ internal sealed class RequestIdHandler : DelegatingHandler
     }
 }
 
-internal sealed class StructuredLoggingHandler(
-    ILogger<StructuredLoggingHandler> logger) : DelegatingHandler
+internal sealed class StructuredLoggingHandler : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -131,8 +129,8 @@ internal sealed class StructuredLoggingHandler(
         try
         {
             var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            logger.LogInformation(
-                "HTTP {Method} {Path} returned {StatusCode} in {ElapsedMs} ms ({RequestId})",
+            Trace.TraceInformation(
+                "HTTP {0} {1} returned {2} in {3:F0} ms ({4})",
                 request.Method.Method,
                 request.RequestUri?.AbsolutePath,
                 (int)response.StatusCode,
@@ -142,13 +140,13 @@ internal sealed class StructuredLoggingHandler(
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogWarning(
-                exception,
-                "HTTP {Method} {Path} failed in {ElapsedMs} ms ({RequestId})",
+            Trace.TraceWarning(
+                "HTTP {0} {1} failed in {2:F0} ms ({3}): {4}",
                 request.Method.Method,
                 request.RequestUri?.AbsolutePath,
                 stopwatch.Elapsed.TotalMilliseconds,
-                requestId);
+                requestId,
+                exception.Message);
             throw;
         }
     }

@@ -1,12 +1,10 @@
 using Audiobook.Application.Abstractions;
 using Audiobook.Application.Localization;
 using Audiobook.Application.Models;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 
 namespace Audiobook.Infrastructure.Api;
 
-public sealed class BackendConnectionService : BackgroundService, IBackendConnectionService
+public sealed class BackendConnectionService : IBackendConnectionService, IAsyncDisposable
 {
     private static readonly TimeSpan[] OfflineBackoff =
     [
@@ -19,19 +17,18 @@ public sealed class BackendConnectionService : BackgroundService, IBackendConnec
 
     private readonly IAudiobookApiClient _apiClient;
     private readonly IActiveServerContext _activeServer;
-    private readonly ILogger<BackendConnectionService> _logger;
     private readonly SemaphoreSlim _reconnectGate = new(1, 1);
     private readonly SemaphoreSlim _wakeSignal = new(0, 1);
+    private CancellationTokenSource? _monitorCancellation;
+    private Task? _monitorTask;
     private int _offlineAttempt;
 
     public BackendConnectionService(
         IAudiobookApiClient apiClient,
-        IActiveServerContext activeServer,
-        ILogger<BackendConnectionService> logger)
+        IActiveServerContext activeServer)
     {
         _apiClient = apiClient;
         _activeServer = activeServer;
-        _logger = logger;
         Current = new ConnectionSnapshot(
             ConnectionStatus.Unknown,
             null,
@@ -44,6 +41,18 @@ public sealed class BackendConnectionService : BackgroundService, IBackendConnec
     public ConnectionSnapshot Current { get; private set; }
 
     public event EventHandler<ConnectionSnapshot>? Changed;
+
+    public Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        if (_monitorTask is not null)
+        {
+            return Task.CompletedTask;
+        }
+
+        _monitorCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _monitorTask = MonitorAsync(_monitorCancellation.Token);
+        return Task.CompletedTask;
+    }
 
     public async Task ReconnectAsync(CancellationToken cancellationToken = default)
     {
@@ -89,7 +98,7 @@ public sealed class BackendConnectionService : BackgroundService, IBackendConnec
         }
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    private async Task MonitorAsync(CancellationToken stoppingToken)
     {
         await _activeServer.ReloadAsync(stoppingToken).ConfigureAwait(false);
         while (!stoppingToken.IsCancellationRequested)
@@ -108,18 +117,35 @@ public sealed class BackendConnectionService : BackgroundService, IBackendConnec
             }
             catch (Exception exception)
             {
-                _logger.LogError(exception, "连接监控循环发生未处理错误");
+                System.Diagnostics.Trace.TraceError("连接监控失败: {0}", exception);
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ConfigureAwait(false);
             }
         }
     }
 
-    public override void Dispose()
+    public async ValueTask DisposeAsync()
     {
+        if (_monitorCancellation is not null)
+        {
+            await _monitorCancellation.CancelAsync().ConfigureAwait(false);
+        }
+
+        if (_monitorTask is not null)
+        {
+            try
+            {
+                await _monitorTask.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
         _activeServer.CurrentChanged -= OnCurrentServerChanged;
+        _monitorCancellation?.Dispose();
         _reconnectGate.Dispose();
         _wakeSignal.Dispose();
-        base.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     private void OnCurrentServerChanged(object? sender, ServerProfile? profile)
