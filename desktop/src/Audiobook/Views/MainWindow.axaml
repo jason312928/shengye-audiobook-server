@@ -6,13 +6,16 @@
     xmlns:vm="using:Audiobook.Desktop.ViewModels"
     xmlns:views="using:Audiobook.Desktop.Views"
     xmlns:text="using:Audiobook.Application.Localization"
-    Width="1240"
+    Width="1200"
     Height="800"
     MinWidth="960"
     MinHeight="640"
+    WindowDecorations="None"
+    TransparencyLevelHint="AcrylicBlur,Transparent"
+    TransparencyBackgroundFallback="#FFFFFFFF"
     WindowStartupLocation="CenterScreen"
     Title="{x:Static text:UiText.AppName}"
     Icon="avares://Audiobook/Assets/audiobook.ico"
-    Background="{DynamicResource AppBackgroundBrush}">
+    Background="Transparent">
   <views:MainView />
 </Window>

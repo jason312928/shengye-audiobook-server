@@ -59,9 +59,6 @@ func (a *API) health(c *gin.Context) {
 	if w, _ := components["workers"].(gin.H); overall == "ok" && w != nil && w["status"] == "unavailable" {
 		overall = "degraded"
 	}
-	if inf, _ := components["inference"].(gin.H); overall == "ok" && inf != nil && inf["status"] == "unavailable" {
-		overall = "degraded"
-	}
 	c.JSON(200, gin.H{"status": overall, "components": components})
 }
 

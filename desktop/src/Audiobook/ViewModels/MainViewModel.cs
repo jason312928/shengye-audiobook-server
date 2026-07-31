@@ -57,7 +57,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         await _activeServer.ReloadAsync(cancellationToken).ConfigureAwait(false);
         await _navigation.NavigateAsync(new Route(RouteKey.Bookshelf), cancellationToken).ConfigureAwait(false);
-        ApplyConnection(_connection.Current);
+        _dispatcher.Post(() => ApplyConnection(_connection.Current));
     }
 
     [RelayCommand]

@@ -643,11 +643,14 @@ public partial class JobDetailViewModel(
         $"{Job?.Title ?? "audiobook"}.{output.Format}",
         async (destination, cancellationToken) =>
         {
-            using var client = new HttpClient();
-            await using var source = await client.GetStreamAsync(
-                Api.GetResourceUri($"/api/jobs/{Uri.EscapeDataString(Route.Id!)}/outputs/{Uri.EscapeDataString(output.Format)}"),
-                cancellationToken);
-            await source.CopyToAsync(destination, cancellationToken);
+            var result = await Api.DownloadResourceAsync(
+                $"/api/jobs/{Uri.EscapeDataString(Route.Id!)}/outputs/{Uri.EscapeDataString(output.Format)}",
+                destination,
+                cancellationToken).ConfigureAwait(false);
+            if (!result.IsSuccess)
+            {
+                Dispatcher.Post(() => ShowError(result.Error));
+            }
         },
         LifetimeToken);
 

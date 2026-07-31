@@ -1,0 +1,141 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:glass="using:LiquidGlassAvaloniaUI"
+        xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia">
+  <Styles.Resources>
+    <!-- Used only by a small number of floating navigation controls. -->
+    <ControlTemplate x:Key="ReferenceLiquidGlassButtonTemplate" TargetType="Button">
+      <glass:LiquidGlassInteractiveSurface
+          CornerRadius="999"
+          RefractionHeight="12"
+          RefractionAmount="24"
+          DepthEffect="False"
+          ChromaticAberration="False"
+          BlurRadius="2"
+          Vibrancy="1.5"
+          Brightness="0"
+          Contrast="1"
+          ExposureEv="0"
+          GammaPower="1"
+          BackdropOpacity="1"
+          TintColor="Transparent"
+          SurfaceColor="#66FFFFFF"
+          HighlightEnabled="True"
+          HighlightWidth="0.5"
+          HighlightBlurRadius="0.25"
+          HighlightOpacity="0.5"
+          HighlightAngle="45"
+          HighlightFalloff="1"
+          ShadowEnabled="True"
+          ShadowRadius="18"
+          ShadowOffset="0,4"
+          ShadowOpacity="1"
+          ShadowColor="#26000000"
+          InnerShadowEnabled="False"
+          IsInteractive="True"
+          InteractiveHighlightEnabled="True"
+          InteractiveMaxScaleDip="3">
+        <ContentPresenter
+            Margin="{TemplateBinding Padding}"
+            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+            Content="{TemplateBinding Content}"
+            ContentTemplate="{TemplateBinding ContentTemplate}"
+            Foreground="{TemplateBinding Foreground}" />
+      </glass:LiquidGlassInteractiveSurface>
+    </ControlTemplate>
+  </Styles.Resources>
+
+  <!-- Content actions are standard controls, not nested glass. -->
+  <Style Selector="Button.Accent">
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="14,6" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Background" Value="#FF0A84FF" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.Accent:pointerover">
+    <Setter Property="Background" Value="#FF0077ED" />
+  </Style>
+  <Style Selector="Button.Accent TextBlock">
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.Accent materialIcons|MaterialIcon">
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <Style Selector="Button.Outlined">
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="14,6" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Background" Value="#08000000" />
+    <Setter Property="BorderBrush" Value="#22000000" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="#FF1D1D1F" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.Outlined:pointerover">
+    <Setter Property="Background" Value="#12000000" />
+  </Style>
+  <Style Selector="Button.Outlined TextBlock">
+    <Setter Property="Foreground" Value="#FF1D1D1F" />
+  </Style>
+  <Style Selector="Button.Outlined materialIcons|MaterialIcon">
+    <Setter Property="Foreground" Value="#FF1D1D1F" />
+  </Style>
+
+  <Style Selector="Button.Flat">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="#FF1D1D1F" />
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="CornerRadius" Value="8" />
+  </Style>
+  <Style Selector="Button.Flat:pointerover">
+    <Setter Property="Background" Value="#0D000000" />
+  </Style>
+  <Style Selector="Button.Flat TextBlock">
+    <Setter Property="Foreground" Value="#FF1D1D1F" />
+  </Style>
+  <Style Selector="Button.Flat materialIcons|MaterialIcon">
+    <Setter Property="Foreground" Value="#FF1D1D1F" />
+  </Style>
+
+  <Style Selector="Button.shell-icon">
+    <Setter Property="Template" Value="{StaticResource ReferenceLiquidGlassButtonTemplate}" />
+    <Setter Property="Width" Value="40" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Foreground" Value="#FF1D1D1F" />
+  </Style>
+  <Style Selector="Button.shell-icon materialIcons|MaterialIcon">
+    <Setter Property="Foreground" Value="#FF1D1D1F" />
+  </Style>
+  <Style Selector="Button.toolbar-icon">
+    <Setter Property="Width" Value="40" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="Button.compact">
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Padding" Value="10,4" />
+  </Style>
+  <Style Selector="Button.mode-button">
+    <Setter Property="MinWidth" Value="76" />
+  </Style>
+
+  <Style Selector="Button.Danger">
+    <Setter Property="Foreground" Value="#FFFF3B30" />
+  </Style>
+  <Style Selector="Button.Danger TextBlock">
+    <Setter Property="Foreground" Value="#FFFF3B30" />
+  </Style>
+  <Style Selector="Button.Danger materialIcons|MaterialIcon">
+    <Setter Property="Foreground" Value="#FFFF3B30" />
+  </Style>
+  <Style Selector="Button:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+</Styles>

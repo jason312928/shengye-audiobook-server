@@ -1,181 +1,398 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:documents="using:Avalonia.Controls.Documents"
+        xmlns:glass="using:LiquidGlassAvaloniaUI"
+        xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia">
   <Style Selector="TextBlock">
     <Setter Property="FontFamily" Value="avares://Audiobook/Assets/Fonts#Noto Sans SC" />
-    <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+    <Setter Property="Foreground" Value="#FF1D1D1F" />
   </Style>
   <Style Selector="TemplatedControl">
     <Setter Property="FontFamily" Value="avares://Audiobook/Assets/Fonts#Noto Sans SC" />
   </Style>
+  <Style Selector="TextPresenter">
+    <Setter Property="documents:TextElement.FontFamily" Value="avares://Audiobook/Assets/Fonts#Noto Sans SC" />
+  </Style>
+  <Style Selector="AccessText">
+    <Setter Property="documents:TextElement.FontFamily" Value="avares://Audiobook/Assets/Fonts#Noto Sans SC" />
+  </Style>
+  <Style Selector="ContentPresenter">
+    <Setter Property="FontFamily" Value="avares://Audiobook/Assets/Fonts#Noto Sans SC" />
+  </Style>
   <Style Selector="Window">
-    <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+    <Setter Property="Foreground" Value="#FF1D1D1F" />
   </Style>
-  <Style Selector="Button">
-    <Setter Property="MinHeight" Value="34" />
-    <Setter Property="CornerRadius" Value="5" />
-    <Setter Property="Padding" Value="13,6" />
+  <Style Selector="TextBox">
+    <Setter Property="Background" Value="#FFFFFFFF" />
   </Style>
-  <Style Selector="Button.Accent">
-    <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
-    <Setter Property="Foreground" Value="White" />
+  <Style Selector="ComboBox">
+    <Setter Property="Background" Value="#FFFFFFFF" />
   </Style>
-  <Style Selector="TextBox, ComboBox, NumericUpDown">
-    <Setter Property="MinHeight" Value="36" />
+  <Style Selector="NumericUpDown">
+    <Setter Property="Background" Value="#FFFFFFFF" />
+  </Style>
+  <Style Selector="ListBox">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="ListBoxItem">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBoxItem:selected">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <!-- Exact ApplyPresetDefaults values from the reference Demo. -->
+  <Style Selector="glass|LiquidGlassSurface.showcase-glass">
+    <Setter Property="CornerRadius" Value="36" />
+    <Setter Property="BackdropZoom" Value="1" />
+    <Setter Property="BackdropOffset" Value="0,0" />
+    <Setter Property="RefractionHeight" Value="12" />
+    <Setter Property="RefractionAmount" Value="24" />
+    <Setter Property="DepthEffect" Value="False" />
+    <Setter Property="ChromaticAberration" Value="False" />
+    <Setter Property="BlurRadius" Value="2" />
+    <Setter Property="Vibrancy" Value="1.5" />
+    <Setter Property="Brightness" Value="0" />
+    <Setter Property="Contrast" Value="1" />
+    <Setter Property="ExposureEv" Value="0" />
+    <Setter Property="GammaPower" Value="1" />
+    <Setter Property="BackdropOpacity" Value="1" />
+    <Setter Property="TintColor" Value="Transparent" />
+    <Setter Property="SurfaceColor" Value="Transparent" />
+    <Setter Property="ProgressiveBlurEnabled" Value="False" />
+    <Setter Property="ProgressiveBlurStart" Value="0.5" />
+    <Setter Property="ProgressiveBlurEnd" Value="1" />
+    <Setter Property="ProgressiveTintColor" Value="#FF808080" />
+    <Setter Property="ProgressiveTintIntensity" Value="0.8" />
+    <Setter Property="AdaptiveLuminanceEnabled" Value="False" />
+    <Setter Property="AdaptiveLuminanceUpdateIntervalMs" Value="250" />
+    <Setter Property="AdaptiveLuminanceSmoothing" Value="0.2" />
+    <Setter Property="HighlightEnabled" Value="True" />
+    <Setter Property="HighlightWidth" Value="0.5" />
+    <Setter Property="HighlightBlurRadius" Value="0.25" />
+    <Setter Property="HighlightOpacity" Value="0.5" />
+    <Setter Property="HighlightAngle" Value="45" />
+    <Setter Property="HighlightFalloff" Value="1" />
+    <Setter Property="ShadowEnabled" Value="True" />
+    <Setter Property="ShadowRadius" Value="24" />
+    <Setter Property="ShadowOffset" Value="0,4" />
+    <Setter Property="ShadowOpacity" Value="1" />
+    <Setter Property="ShadowColor" Value="#1A000000" />
+    <Setter Property="InnerShadowEnabled" Value="False" />
+    <Setter Property="InnerShadowRadius" Value="24" />
+    <Setter Property="InnerShadowOffset" Value="0,24" />
+    <Setter Property="InnerShadowOpacity" Value="1" />
+    <Setter Property="InnerShadowColor" Value="#26000000" />
+  </Style>
+
+  <Style Selector="glass|LiquidGlassSurface.content-glass">
+    <Setter Property="CornerRadius" Value="36" />
+    <Setter Property="BackdropZoom" Value="1" />
+    <Setter Property="BackdropOffset" Value="0,0" />
+    <Setter Property="RefractionHeight" Value="12" />
+    <Setter Property="RefractionAmount" Value="24" />
+    <Setter Property="DepthEffect" Value="False" />
+    <Setter Property="ChromaticAberration" Value="False" />
+    <Setter Property="BlurRadius" Value="2" />
+    <Setter Property="Vibrancy" Value="1.5" />
+    <Setter Property="Brightness" Value="0" />
+    <Setter Property="Contrast" Value="1" />
+    <Setter Property="ExposureEv" Value="0" />
+    <Setter Property="GammaPower" Value="1" />
+    <Setter Property="BackdropOpacity" Value="1" />
+    <Setter Property="TintColor" Value="Transparent" />
+    <Setter Property="SurfaceColor" Value="Transparent" />
+    <Setter Property="ProgressiveBlurEnabled" Value="False" />
+    <Setter Property="ProgressiveBlurStart" Value="0.5" />
+    <Setter Property="ProgressiveBlurEnd" Value="1" />
+    <Setter Property="ProgressiveTintColor" Value="#FF808080" />
+    <Setter Property="ProgressiveTintIntensity" Value="0.8" />
+    <Setter Property="AdaptiveLuminanceEnabled" Value="False" />
+    <Setter Property="AdaptiveLuminanceUpdateIntervalMs" Value="250" />
+    <Setter Property="AdaptiveLuminanceSmoothing" Value="0.2" />
+    <Setter Property="HighlightEnabled" Value="True" />
+    <Setter Property="HighlightWidth" Value="0.5" />
+    <Setter Property="HighlightBlurRadius" Value="0.25" />
+    <Setter Property="HighlightOpacity" Value="0.5" />
+    <Setter Property="HighlightAngle" Value="45" />
+    <Setter Property="HighlightFalloff" Value="1" />
+    <Setter Property="ShadowEnabled" Value="True" />
+    <Setter Property="ShadowRadius" Value="24" />
+    <Setter Property="ShadowOffset" Value="0,4" />
+    <Setter Property="ShadowOpacity" Value="1" />
+    <Setter Property="ShadowColor" Value="#1A000000" />
+    <Setter Property="InnerShadowEnabled" Value="False" />
+    <Setter Property="InnerShadowRadius" Value="24" />
+    <Setter Property="InnerShadowOffset" Value="0,24" />
+    <Setter Property="InnerShadowOpacity" Value="1" />
+    <Setter Property="InnerShadowColor" Value="#26000000" />
+  </Style>
+
+  <Style Selector="glass|LiquidGlassSurface.compact-glass">
+    <Setter Property="CornerRadius" Value="999" />
+  </Style>
+  <Style Selector="glass|LiquidGlassSurface.search-glass">
+    <Setter Property="BackdropZoom" Value="1" />
+    <Setter Property="RefractionHeight" Value="0" />
+    <Setter Property="RefractionAmount" Value="0" />
+    <Setter Property="DepthEffect" Value="False" />
+    <Setter Property="ChromaticAberration" Value="False" />
+    <Setter Property="BlurRadius" Value="12" />
+    <Setter Property="Vibrancy" Value="1" />
+    <Setter Property="Brightness" Value="0" />
+    <Setter Property="Contrast" Value="1" />
+    <Setter Property="BackdropOpacity" Value="0.45" />
+    <Setter Property="TintColor" Value="#1A8298AA" />
+    <Setter Property="SurfaceColor" Value="#70B7C7D3" />
+    <Setter Property="HighlightEnabled" Value="True" />
+    <Setter Property="HighlightWidth" Value="0.5" />
+    <Setter Property="HighlightBlurRadius" Value="0.25" />
+    <Setter Property="HighlightOpacity" Value="0.5" />
+    <Setter Property="HighlightAngle" Value="45" />
+    <Setter Property="ShadowEnabled" Value="True" />
+    <Setter Property="ShadowRadius" Value="12" />
+    <Setter Property="ShadowOffset" Value="0,2" />
+    <Setter Property="ShadowColor" Value="#14000000" />
+  </Style>
+
+  <Style Selector="Button.window-control">
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Height" Value="12" />
+    <Setter Property="MinWidth" Value="12" />
+    <Setter Property="MinHeight" Value="12" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Button.window-control.close">
+    <Setter Property="Background" Value="#FFFF5F57" />
+  </Style>
+  <Style Selector="Button.window-control.minimize">
+    <Setter Property="Background" Value="#FFFEBC2E" />
+  </Style>
+  <Style Selector="Button.window-control.maximize">
+    <Setter Property="Background" Value="#FF28C840" />
+  </Style>
+  <Style Selector="Button.window-control:pointerover">
+    <Setter Property="Opacity" Value="0.82" />
+  </Style>
+  <Style Selector="glass|LiquidGlassInteractiveSurface.content-glass">
+    <Setter Property="CornerRadius" Value="36" />
+    <Setter Property="RefractionHeight" Value="12" />
+    <Setter Property="RefractionAmount" Value="24" />
+    <Setter Property="DepthEffect" Value="False" />
+    <Setter Property="ChromaticAberration" Value="False" />
+    <Setter Property="BlurRadius" Value="2" />
+    <Setter Property="Vibrancy" Value="1.5" />
+    <Setter Property="Brightness" Value="0" />
+    <Setter Property="Contrast" Value="1" />
+    <Setter Property="ExposureEv" Value="0" />
+    <Setter Property="GammaPower" Value="1" />
+    <Setter Property="BackdropOpacity" Value="1" />
+    <Setter Property="TintColor" Value="Transparent" />
+    <Setter Property="SurfaceColor" Value="Transparent" />
+    <Setter Property="ProgressiveBlurEnabled" Value="False" />
+    <Setter Property="ProgressiveBlurStart" Value="0.5" />
+    <Setter Property="ProgressiveBlurEnd" Value="1" />
+    <Setter Property="ProgressiveTintColor" Value="#FF808080" />
+    <Setter Property="ProgressiveTintIntensity" Value="0.8" />
+    <Setter Property="AdaptiveLuminanceEnabled" Value="False" />
+    <Setter Property="AdaptiveLuminanceUpdateIntervalMs" Value="250" />
+    <Setter Property="AdaptiveLuminanceSmoothing" Value="0.2" />
+    <Setter Property="HighlightEnabled" Value="True" />
+    <Setter Property="HighlightWidth" Value="0.5" />
+    <Setter Property="HighlightBlurRadius" Value="0.25" />
+    <Setter Property="HighlightOpacity" Value="0.5" />
+    <Setter Property="HighlightAngle" Value="45" />
+    <Setter Property="HighlightFalloff" Value="1" />
+    <Setter Property="ShadowEnabled" Value="True" />
+    <Setter Property="ShadowRadius" Value="24" />
+    <Setter Property="ShadowOffset" Value="0,4" />
+    <Setter Property="ShadowOpacity" Value="1" />
+    <Setter Property="ShadowColor" Value="#1A000000" />
+    <Setter Property="InnerShadowEnabled" Value="False" />
+    <Setter Property="InnerShadowRadius" Value="24" />
+    <Setter Property="InnerShadowOffset" Value="0,24" />
+    <Setter Property="InnerShadowOpacity" Value="1" />
+    <Setter Property="InnerShadowColor" Value="#26000000" />
+    <Setter Property="IsInteractive" Value="True" />
+    <Setter Property="InteractiveHighlightEnabled" Value="True" />
+    <Setter Property="InteractiveMaxScaleDip" Value="4" />
+  </Style>
+  <Style Selector="glass|LiquidGlassInteractiveSurface.item-glass">
+    <Setter Property="CornerRadius" Value="16" />
+  </Style>
+  <Style Selector="glass|LiquidGlassSurface.review-glass">
+    <Setter Property="CornerRadius" Value="16" />
   </Style>
 
   <Style Selector="TextBlock.page-title">
-    <Setter Property="FontSize" Value="24" />
-    <Setter Property="FontWeight" Value="DemiBold" />
+    <Setter Property="FontSize" Value="28" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="IsVisible" Value="False" />
   </Style>
-  <Style Selector="TextBlock.shell-title">
+  <Style Selector="TextBlock.shell-title, TextBlock.section-title">
     <Setter Property="FontSize" Value="16" />
-    <Setter Property="FontWeight" Value="DemiBold" />
+    <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
-  <Style Selector="TextBlock.section-title">
-    <Setter Property="FontSize" Value="16" />
-    <Setter Property="FontWeight" Value="DemiBold" />
+  <Style Selector="TextBlock.muted, TextBlock.subtle, TextBlock.nav-caption, TextBlock.form-label">
+    <Setter Property="Foreground" Value="#FF6E6E73" />
   </Style>
-  <Style Selector="TextBlock.eyebrow">
-    <Setter Property="FontSize" Value="11" />
-    <Setter Property="FontWeight" Value="DemiBold" />
-    <Setter Property="Foreground" Value="{DynamicResource AppAccentBrush}" />
-  </Style>
-  <Style Selector="TextBlock.muted">
-    <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
-  </Style>
-  <Style Selector="TextBlock.subtle">
-    <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
+  <Style Selector="TextBlock.subtle, TextBlock.nav-caption">
     <Setter Property="FontSize" Value="12" />
   </Style>
-  <Style Selector="TextBlock.nav-caption">
-    <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
-    <Setter Property="FontSize" Value="11" />
-    <Setter Property="FontWeight" Value="DemiBold" />
-  </Style>
-  <Style Selector="TextBlock.nav-icon">
-    <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
-    <Setter Property="FontSize" Value="13" />
-    <Setter Property="VerticalAlignment" Value="Center" />
-  </Style>
-
-  <Style Selector="Border.sidebar">
-    <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-    <Setter Property="BorderThickness" Value="0,0,1,0" />
-  </Style>
-  <Style Selector="Border.toolbar">
-    <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-    <Setter Property="BorderThickness" Value="0,0,0,1" />
-  </Style>
-  <Style Selector="Border.brand-mark">
-    <Setter Property="Width" Value="40" />
-    <Setter Property="Height" Value="40" />
-    <Setter Property="CornerRadius" Value="7" />
-    <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
-  </Style>
-  <Style Selector="Border.brand-mark TextBlock">
+  <Style Selector="materialIcons|MaterialIcon.nav-icon">
+    <Setter Property="Width" Value="17" />
+    <Setter Property="Height" Value="17" />
     <Setter Property="Foreground" Value="White" />
   </Style>
-  <Style Selector="Border.server-summary">
-    <Setter Property="Padding" Value="12,10" />
-    <Setter Property="Background" Value="{DynamicResource AppSurfaceAltBrush}" />
-    <Setter Property="CornerRadius" Value="6" />
+  <Style Selector="Border.nav-icon-tile">
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="CornerRadius" Value="7" />
   </Style>
-  <Style Selector="Border.status-pill">
-    <Setter Property="Padding" Value="10,5" />
-    <Setter Property="Background" Value="{DynamicResource AppAccentSoftBrush}" />
-    <Setter Property="CornerRadius" Value="12" />
+  <Style Selector="Border.nav-icon-tile.blue">
+    <Setter Property="Background" Value="#168CF2" />
   </Style>
-  <Style Selector="Border.global-error">
-    <Setter Property="Background" Value="{DynamicResource AppDangerSoftBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AppDangerBrush}" />
-    <Setter Property="BorderThickness" Value="0,1,0,0" />
+  <Style Selector="Border.nav-icon-tile.pink">
+    <Setter Property="Background" Value="#F05C75" />
+  </Style>
+  <Style Selector="Border.nav-icon-tile.green">
+    <Setter Property="Background" Value="#35BF68" />
+  </Style>
+  <Style Selector="Border.nav-icon-tile.orange">
+    <Setter Property="Background" Value="#F59D35" />
+  </Style>
+  <Style Selector="Border.nav-icon-tile.purple">
+    <Setter Property="Background" Value="#8B67D5" />
+  </Style>
+  <Style Selector="Border.nav-icon-tile.cyan">
+    <Setter Property="Background" Value="#31A7C8" />
+  </Style>
+  <Style Selector="Border.nav-icon-tile.gray">
+    <Setter Property="Background" Value="#85898E" />
   </Style>
 
-  <Style Selector="Button.shell-icon">
-    <Setter Property="Width" Value="36" />
-    <Setter Property="Height" Value="36" />
-    <Setter Property="MinHeight" Value="36" />
-    <Setter Property="Padding" Value="0" />
-  </Style>
   <Style Selector="ToggleButton.nav-item">
     <Setter Property="Height" Value="40" />
-    <Setter Property="Padding" Value="12,7" />
+    <Setter Property="Padding" Value="7,6" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FontSize" Value="14" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
   </Style>
   <Style Selector="ToggleButton.nav-item:pointerover">
-    <Setter Property="Background" Value="{DynamicResource AppSurfaceAltBrush}" />
+    <Setter Property="Background" Value="#0D000000" />
   </Style>
   <Style Selector="ToggleButton.nav-item:checked">
-    <Setter Property="Background" Value="{DynamicResource AppAccentSoftBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource AppAccentBrush}" />
-    <Setter Property="FontWeight" Value="DemiBold" />
+    <Setter Property="Background" Value="#FF0A84FF" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
-  <Style Selector="ToggleButton.nav-item:checked TextBlock.nav-icon">
-    <Setter Property="Foreground" Value="{DynamicResource AppAccentBrush}" />
+  <Style Selector="ToggleButton.nav-item:checked TextBlock">
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="ToggleButton.nav-item:checked materialIcons|MaterialIcon">
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="ToggleButton.nav-item:checked Border.nav-icon-tile">
+    <Setter Property="Background" Value="#8A8F96" />
   </Style>
 
+  <!-- Apple HIG: standard material belongs to the content layer; glass stays in navigation and controls. -->
+  <Style Selector="Border.content-glass">
+    <Setter Property="Background" Value="#FFF2F2F3" />
+    <Setter Property="BorderBrush" Value="#14000000" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="18" />
+  </Style>
+  <Style Selector="Border.content-glass.item-glass">
+    <Setter Property="Background" Value="#FFFFFFFF" />
+    <Setter Property="CornerRadius" Value="16" />
+  </Style>
+  <Style Selector="Border.content-glass.review-glass">
+    <Setter Property="Background" Value="#FFFFFFFF" />
+    <Setter Property="CornerRadius" Value="12" />
+  </Style>
+
+  <Style Selector="Border.section-card, Border.section-surface, Border.item-card, Border.review-row">
+    <Setter Property="Background" Value="#FFF2F2F3" />
+    <Setter Property="BorderBrush" Value="#14000000" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+  </Style>
+  <Style Selector="Border.item-card, Border.review-row">
+    <Setter Property="CornerRadius" Value="16" />
+  </Style>
+  <Style Selector="Border.section-card">
+    <Setter Property="Padding" Value="12" />
+  </Style>
   <Style Selector="Border.icon-tile">
     <Setter Property="Width" Value="40" />
     <Setter Property="Height" Value="40" />
-    <Setter Property="Background" Value="{DynamicResource AppAccentSoftBrush}" />
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Background" Value="#14000000" />
+    <Setter Property="CornerRadius" Value="8" />
+  </Style>
+  <Style Selector="Border.status-pill">
+    <Setter Property="Padding" Value="10,5" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="999" />
   </Style>
   <Style Selector="Border.section-divider">
-    <Setter Property="Background" Value="{DynamicResource AppBorderBrush}" />
+    <Setter Property="Background" Value="#14000000" />
     <Setter Property="Height" Value="1" />
   </Style>
-  <Style Selector="Border.section-card, Border.section-surface">
-    <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+  <Style Selector="Border.settings-row">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="#12000000" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="Padding" Value="20,12" />
+  </Style>
+  <Style Selector="Border.error-bar, Border.global-error">
+    <Setter Property="Background" Value="#12FF3B30" />
+    <Setter Property="BorderBrush" Value="#30FF3B30" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12" />
   </Style>
-  <Style Selector="Border.section-card">
-    <Setter Property="Padding" Value="18" />
-  </Style>
-  <Style Selector="Border.item-card">
-    <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="6" />
-  </Style>
-  <Style Selector="Border.review-row">
-    <Setter Property="Background" Value="{DynamicResource AppSurfaceAltBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="5" />
-  </Style>
+
   <Style Selector="Button.list-row">
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="Padding" Value="16,12" />
     <Setter Property="Margin" Value="0,0,0,8" />
-    <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+    <Setter Property="Background" Value="#FFFFFFFF" />
+    <Setter Property="BorderBrush" Value="#14000000" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="CornerRadius" Value="16" />
   </Style>
   <Style Selector="Button.list-row:pointerover">
-    <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+    <Setter Property="Background" Value="#FFF2F2F3" />
   </Style>
-  <Style Selector="ListBox.server-list">
+  <Style Selector="ListBox.server-list, ListBox.form-list">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
-  <Style Selector="ListBox.server-list ListBoxItem">
-    <Setter Property="Margin" Value="0,2" />
+  <Style Selector="ListBox.server-list ListBoxItem, ListBox.form-list ListBoxItem">
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="Padding" Value="9" />
-    <Setter Property="CornerRadius" Value="5" />
-  </Style>
-  <Style Selector="Border.error-bar">
-    <Setter Property="Background" Value="{DynamicResource AppDangerSoftBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AppDangerBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="5" />
-    <Setter Property="Padding" Value="12,9" />
   </Style>
 </Styles>

@@ -1,5 +1,6 @@
 <UserControl x:Class="Audiobook.Desktop.Views.VoicesView" x:DataType="vm:VoicesViewModel"
     xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:glass="using:LiquidGlassAvaloniaUI"
     xmlns:vm="using:Audiobook.Desktop.ViewModels"
     xmlns:app="using:Audiobook.Application.Models">
   <ScrollViewer>
@@ -8,18 +9,18 @@
       <Border Grid.Row="2" Classes="error-bar" IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="声音操作失败" FontWeight="DemiBold"/><TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"/></StackPanel></Border>
       <Grid Grid.Row="4" ColumnDefinitions="*,14,*">
         <StackPanel Spacing="14">
-          <Border Classes="section-surface" Padding="18"><StackPanel Spacing="12"><TextBlock Text="预设声音" Classes="section-title" />
+          <Border Classes="content-glass" Padding="18"><StackPanel Spacing="12"><TextBlock Text="预设声音" Classes="section-title" />
             <ItemsControl ItemsSource="{Binding Presets}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="app:PresetVoice">
-              <Border Classes="review-row" Padding="12" Margin="0,3"><StackPanel><TextBlock Text="{Binding Name}" FontWeight="DemiBold" /><TextBlock Text="{Binding Description}" Classes="subtle" TextWrapping="Wrap" /></StackPanel></Border>
+              <Border Classes="content-glass review-glass" Padding="12" Margin="0,3"><StackPanel><TextBlock Text="{Binding Name}" FontWeight="DemiBold" /><TextBlock Text="{Binding Description}" Classes="subtle" TextWrapping="Wrap" /></StackPanel></Border>
             </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
           </StackPanel></Border>
-          <Border Classes="section-surface" Padding="18"><StackPanel Spacing="12"><TextBlock Text="自定义声音" Classes="section-title" />
+          <Border Classes="content-glass" Padding="18"><StackPanel Spacing="12"><TextBlock Text="自定义声音" Classes="section-title" />
             <ItemsControl ItemsSource="{Binding CustomVoices}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:VoiceRow">
-              <Grid ColumnDefinitions="*,Auto" Margin="0,5"><StackPanel><TextBlock Text="{Binding Voice.Name}" FontWeight="DemiBold" /><TextBlock Text="{Binding Voice.ReferenceText}" Classes="subtle" /></StackPanel><Button Grid.Column="1" Command="{Binding DeleteCommand}" Classes="Flat"><TextBlock Text="{Binding DeleteLabel}" /></Button></Grid>
+              <Grid ColumnDefinitions="*,Auto" Margin="0,5"><StackPanel><TextBlock Text="{Binding Voice.Name}" FontWeight="DemiBold" /><TextBlock Text="{Binding Voice.ReferenceText}" Classes="subtle" /></StackPanel><Button Grid.Column="1" Command="{Binding DeleteCommand}" Classes="Flat Danger"><TextBlock Text="{Binding DeleteLabel}" /></Button></Grid>
             </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
           </StackPanel></Border>
         </StackPanel>
-        <Border Grid.Column="2" Classes="section-surface" Padding="18" VerticalAlignment="Top">
+        <Border Grid.Column="2" Classes="content-glass" Padding="18" VerticalAlignment="Top">
           <StackPanel Spacing="14"><TextBlock Text="新建克隆声音" Classes="section-title" />
             <TextBox Text="{Binding Name}" PlaceholderText="声音名称" />
             <TextBox Text="{Binding ReferenceText}" PlaceholderText="参考文本（建议填写）" AcceptsReturn="True" MinHeight="100" />

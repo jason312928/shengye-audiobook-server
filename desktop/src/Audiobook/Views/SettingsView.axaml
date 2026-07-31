@@ -1,3 +1,91 @@
-<UserControl x:Class="Audiobook.Desktop.Views.SettingsView" x:DataType="vm:SettingsViewModel" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Audiobook.Desktop.ViewModels">
-  <Grid Margin="24" RowDefinitions="Auto,14,Auto,14,*"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="设置" Classes="page-title"/><TextBlock Text="{Binding ConfigPath}" Classes="subtle"/></StackPanel><Button Grid.Column="1" Command="{Binding SaveSettingsCommand}" Classes="Accent"><TextBlock Text="保存设置"/></Button></Grid><Border Grid.Row="2" Classes="error-bar" IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="设置操作失败" FontWeight="DemiBold"/><TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"/></StackPanel></Border><Grid Grid.Row="4" ColumnDefinitions="300,14,*"><Border Classes="section-surface" Padding="18"><StackPanel Spacing="12"><TextBlock Text="服务健康" Classes="section-title"/><ItemsControl ItemsSource="{Binding Health}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:HealthComponentRow"><Grid ColumnDefinitions="100,80,*" Margin="0,5"><TextBlock Text="{Binding Name}" FontWeight="DemiBold"/><TextBlock Grid.Column="1" Text="{Binding Status}"/><TextBlock Grid.Column="2" Text="{Binding Detail}" Classes="subtle" TextWrapping="Wrap"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel></Border><ScrollViewer Grid.Column="2"><ItemsControl ItemsSource="{Binding Fields}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:RuntimeFieldRow"><Border Classes="review-row" Padding="14" Margin="0,0,0,8"><Grid ColumnDefinitions="180,*"><StackPanel><TextBlock Text="{Binding Label}" FontWeight="DemiBold"/><TextBlock Text="{Binding Group}" Classes="subtle"/><TextBlock Text="环境变量覆盖" Classes="subtle" IsVisible="{Binding OverriddenByEnvironment}"/></StackPanel><TextBox Grid.Column="1" Text="{Binding TextValue}" IsVisible="{Binding IsText}" IsReadOnly="{Binding OverriddenByEnvironment}"/><ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedItem="{Binding TextValue}" IsVisible="{Binding IsSelection}" IsEnabled="{Binding !OverriddenByEnvironment}"/><ToggleSwitch Grid.Column="1" IsChecked="{Binding BoolValue}" IsVisible="{Binding IsBoolean}" IsEnabled="{Binding !OverriddenByEnvironment}"/></Grid></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer></Grid></Grid>
+<UserControl x:Class="Audiobook.Desktop.Views.SettingsView"
+    x:DataType="vm:SettingsViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Audiobook.Desktop.ViewModels">
+  <Grid Margin="28,20" RowDefinitions="Auto,12,Auto,12,*">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Spacing="2">
+        <TextBlock Text="设置" Classes="page-title" />
+        <TextBlock Text="{Binding ConfigPath}" Classes="subtle" />
+      </StackPanel>
+      <Button Grid.Column="1"
+              Command="{Binding SaveSettingsCommand}"
+              Classes="Accent">
+        <TextBlock Text="保存设置" />
+      </Button>
+    </Grid>
+
+    <Border Grid.Row="2"
+            Classes="error-bar"
+            IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="设置操作失败" FontWeight="DemiBold" />
+        <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+
+    <!-- One continuous, full-height settings list. -->
+    <Border Grid.Row="4" Classes="content-glass" Padding="0">
+      <Grid RowDefinitions="Auto,1,*">
+        <StackPanel Margin="20,16" Spacing="10">
+          <TextBlock Text="服务状态" Classes="section-title" />
+          <ItemsControl ItemsSource="{Binding Health}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:HealthComponentRow">
+                <Grid ColumnDefinitions="140,90,*" Margin="0,4">
+                  <TextBlock Text="{Binding Name}" FontWeight="DemiBold" />
+                  <TextBlock Grid.Column="1" Text="{Binding Status}" />
+                  <TextBlock Grid.Column="2" Text="{Binding Detail}"
+                             Classes="subtle" TextWrapping="Wrap" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
+        <Border Grid.Row="1" Classes="section-divider" />
+
+        <ScrollViewer Grid.Row="2"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <TextBlock Text="运行设置"
+                       Classes="section-title"
+                       Margin="20,16,20,8" />
+            <ItemsControl ItemsSource="{Binding Fields}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:RuntimeFieldRow">
+                  <Border Classes="settings-row">
+                    <Grid ColumnDefinitions="280,*">
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Label}" FontWeight="DemiBold" />
+                        <TextBlock Text="{Binding Group}" Classes="subtle" />
+                        <TextBlock Text="环境变量覆盖"
+                                   Classes="subtle"
+                                   IsVisible="{Binding OverriddenByEnvironment}" />
+                      </StackPanel>
+                      <TextBox Grid.Column="1"
+                               Text="{Binding TextValue}"
+                               IsVisible="{Binding IsText}"
+                               IsReadOnly="{Binding OverriddenByEnvironment}" />
+                      <ComboBox Grid.Column="1"
+                                ItemsSource="{Binding Choices}"
+                                SelectedItem="{Binding TextValue}"
+                                IsVisible="{Binding IsSelection}"
+                                IsEnabled="{Binding !OverriddenByEnvironment}" />
+                      <ToggleSwitch Grid.Column="1"
+                                    IsChecked="{Binding BoolValue}"
+                                    IsVisible="{Binding IsBoolean}"
+                                    IsEnabled="{Binding !OverriddenByEnvironment}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+  </Grid>
 </UserControl>

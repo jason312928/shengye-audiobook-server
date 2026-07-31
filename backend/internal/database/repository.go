@@ -710,16 +710,18 @@ func (d *DB) GetBook(id string) (map[string]any, error) {
 		"language": b.Language, "description": b.Description,
 		"source_filename": b.SourceFilename, "source_kind": b.SourceKind,
 		"cover_path": b.CoverPath, "file_path": b.FilePath,
-		"chapters": chapters, "warnings": warnings,
+		"chapter_count": len(chapters), "chapters": chapters, "warnings": warnings,
 		"created_at": b.CreatedAt, "updated_at": b.UpdatedAt,
 	}, nil
 }
 
-// UpdateBookChapters rewrites the chapters_json and warnings_json for
-// an existing book (used after the user edits chapters on the shelf).
-func (d *DB) UpdateBookChapters(id string, chaptersJSON, warningsJSON string) error {
+// UpdateBook persists editable metadata and chapter content together.
+func (d *DB) UpdateBook(id, title, author, language, chaptersJSON, warningsJSON string) error {
 	ts := now()
 	res := d.DB.Model(&Book{}).Where("id = ?", id).Updates(map[string]any{
+		"title":         title,
+		"author":        author,
+		"language":      language,
 		"chapters_json": chaptersJSON,
 		"warnings_json": warningsJSON,
 		"updated_at":    ts,

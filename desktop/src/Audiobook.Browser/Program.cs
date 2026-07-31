@@ -16,7 +16,6 @@ internal static partial class Program
         var origin = new Uri(pageUri.GetLeftPart(UriPartial.Authority), UriKind.Absolute);
 
         _services = BrowserBootstrapper.Build(origin);
-        await _services.StartAsync();
         App.Services = _services;
         await BuildAvaloniaApp().StartBrowserAppAsync("out");
     }

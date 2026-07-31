@@ -2,6 +2,8 @@
     x:DataType="vm:TaskListViewModel"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:glass="using:LiquidGlassAvaloniaUI"
+    xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
     xmlns:vm="using:Audiobook.Desktop.ViewModels">
   <Grid Margin="28,24" RowDefinitions="Auto,18,Auto,14,Auto,*">
     <Grid ColumnDefinitions="*,Auto">
@@ -10,7 +12,7 @@
         <TextBlock Text="生成进度每 3 秒自动同步" Classes="muted" />
       </StackPanel>
       <Button Grid.Column="1" Classes="Accent" Command="{Binding GoToBookshelfCommand}">
-        <StackPanel Orientation="Horizontal" Spacing="7"><TextBlock Text="＋"/><TextBlock Text="创建任务"/></StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="7"><materialIcons:MaterialIcon Kind="PlusCircleOutline" Width="17" Height="17"/><TextBlock Text="创建任务"/></StackPanel>
       </Button>
     </Grid>
 
@@ -19,7 +21,7 @@
       <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" />
     </Border>
 
-    <Border Grid.Row="4" Background="{DynamicResource AppSurfaceAltBrush}" CornerRadius="5" Padding="16,9">
+    <Border Grid.Row="4" Classes="content-glass review-glass" Padding="16,9">
       <Grid ColumnDefinitions="*,120,190,120">
         <TextBlock Text="书籍" Classes="subtle" />
         <TextBlock Grid.Column="1" Text="状态" Classes="subtle" />

@@ -3,6 +3,7 @@
     <Project Path="src/Audiobook.Browser/Audiobook.Browser.csproj" />
     <Project Path="src/Audiobook.Desktop/Audiobook.Desktop.csproj" />
     <Project Path="src/Audiobook/Audiobook.csproj" />
+    <Project Path="src/LiquidGlassAvaloniaUI/LiquidGlassAvaloniaUI.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Audiobook.Desktop.Tests/Audiobook.Desktop.Tests.csproj" />

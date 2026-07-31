@@ -1,5 +1,6 @@
 using Avalonia;
 using Audiobook.Infrastructure.Configuration;
+using LiquidGlassAvaloniaUI;
 
 namespace Audiobook.Desktop;
 
@@ -12,7 +13,6 @@ internal static class Program
         var services = AppServices.CreateDesktop(directories);
         using var backend = new BundledBackendService(directories);
         backend.Start();
-        services.StartAsync().GetAwaiter().GetResult();
         App.Services = services;
 
         try
@@ -29,6 +29,7 @@ internal static class Program
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            .UseLiquidGlassPerformanceDefaults()
             .WithInterFont()
             .LogToTrace();
 }

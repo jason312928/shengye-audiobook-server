@@ -1,0 +1,32 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+        <LangVersion>9</LangVersion>
+        <Nullable>enable</Nullable>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <ImplicitUsings>disable</ImplicitUsings>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <PackageReference Include="Avalonia" />
+      <PackageReference Include="Avalonia.Skia" />
+      <PackageReference Include="SkiaSharp" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <None Remove="Assets\Shaders\LiquidGlassShader.sksl" />
+      <AvaloniaResource Include="Assets\Shaders\LiquidGlassShader.sksl" />
+      <None Remove="Assets\Shaders\LiquidGlassHighlight.sksl" />
+      <AvaloniaResource Include="Assets\Shaders\LiquidGlassHighlight.sksl" />
+      <None Remove="Assets\Shaders\LiquidGlassInteractiveHighlight.sksl" />
+      <AvaloniaResource Include="Assets\Shaders\LiquidGlassInteractiveHighlight.sksl" />
+      <None Remove="Assets\Shaders\LiquidGlassGamma.sksl" />
+      <AvaloniaResource Include="Assets\Shaders\LiquidGlassGamma.sksl" />
+      <None Remove="Assets\Shaders\LiquidGlassProgressiveMask.sksl" />
+      <AvaloniaResource Include="Assets\Shaders\LiquidGlassProgressiveMask.sksl" />
+      <None Remove="Assets\Shaders\LiquidGlassBackdropTransform.sksl" />
+      <AvaloniaResource Include="Assets\Shaders\LiquidGlassBackdropTransform.sksl" />
+    </ItemGroup>
+
+</Project>

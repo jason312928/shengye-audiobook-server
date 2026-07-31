@@ -27,6 +27,7 @@ import (
 func (a *API) registerPublic(r *gin.Engine) {
 	api := r.Group("/api")
 	api.GET("/health", a.health)
+	api.GET("/version", a.version)
 	api.POST("/books/preview", a.preview)
 	api.POST("/jobs", a.createJob)
 	api.GET("/jobs", a.listJobs)
@@ -60,6 +61,28 @@ func (a *API) registerPublic(r *gin.Engine) {
 	api.PUT("/bookshelf/:id", a.updateBookshelfBook)
 	api.DELETE("/bookshelf/:id", a.deleteBookshelfBook)
 	api.POST("/bookshelf/:id/create-job", a.createJobFromBookshelf)
+}
+
+func (a *API) version(c *gin.Context) {
+	version := a.ServiceVersion
+	if version == "" {
+		version = "dev"
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"server_version":          version,
+		"api_version":             1,
+		"minimum_desktop_version": "0.1.0",
+		"capabilities": []string{
+			"bookshelf",
+			"job-control",
+			"segment-review",
+			"audio-preview",
+			"output-download",
+			"runtime-settings",
+			"model-profiles",
+			"custom-voices",
+		},
+	})
 }
 
 // presets is the static catalogue of preset voices shown in the UI.
@@ -608,14 +631,23 @@ func (a *API) updateBookshelfBook(c *gin.Context) {
 	chaptersJSON, _ := json.Marshal(chaptersOut)
 	warningsJSON, _ := json.Marshal(existing["warnings"])
 
-	if e = a.DB.UpdateBookChapters(c.Param("id"), string(chaptersJSON), string(warningsJSON)); e != nil {
+	if e = a.DB.UpdateBook(
+		c.Param("id"),
+		title,
+		author,
+		language,
+		string(chaptersJSON),
+		string(warningsJSON),
+	); e != nil {
 		handleErr(c, e)
 		return
 	}
-	c.JSON(200, map[string]any{
-		"id": c.Param("id"), "title": title, "author": author,
-		"language": language, "chapters": chaptersOut,
-	})
+	updated, e := a.DB.GetBook(c.Param("id"))
+	if e != nil {
+		handleErr(c, e)
+		return
+	}
+	c.JSON(200, updated)
 }
 
 func (a *API) deleteBookshelfBook(c *gin.Context) {

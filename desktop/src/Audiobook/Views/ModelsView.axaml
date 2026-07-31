@@ -2,6 +2,7 @@
     x:DataType="vm:ModelsViewModel"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:glass="using:LiquidGlassAvaloniaUI"
     xmlns:vm="using:Audiobook.Desktop.ViewModels">
   <Grid Margin="24" RowDefinitions="Auto,14,Auto,14,*">
     <Grid ColumnDefinitions="*,Auto">
@@ -17,11 +18,11 @@
     </Grid>
     <Border Grid.Row="2" Classes="error-bar" IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="模型操作失败" FontWeight="DemiBold"/><TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"/></StackPanel></Border>
     <Grid Grid.Row="4" ColumnDefinitions="360,14,*">
-      <Border Classes="section-surface" Padding="14">
+      <Border Classes="content-glass" Padding="14">
         <ListBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:ModelProfileRow">
-              <Border Classes="review-row" Padding="12" Margin="0,3">
+              <Border Classes="content-glass review-glass" Padding="12" Margin="0,3">
                 <Grid RowDefinitions="Auto,8,Auto">
                   <Grid ColumnDefinitions="*,Auto">
                     <StackPanel>
@@ -35,7 +36,7 @@
                   <Grid Grid.Row="2" ColumnDefinitions="*,Auto,6,Auto">
                     <TextBlock Text="{Binding Profile.Model}" TextTrimming="CharacterEllipsis" Classes="muted" />
                     <Button Grid.Column="1" Command="{Binding ApplyCommand}" Classes="Outlined"><TextBlock Text="启用" /></Button>
-                    <Button Grid.Column="3" Command="{Binding DeleteCommand}" Classes="Flat"><TextBlock Text="{Binding DeleteLabel}" /></Button>
+                    <Button Grid.Column="3" Command="{Binding DeleteCommand}" Classes="Flat Danger"><TextBlock Text="{Binding DeleteLabel}" /></Button>
                   </Grid>
                 </Grid>
               </Border>
@@ -44,7 +45,7 @@
         </ListBox>
       </Border>
       <ScrollViewer Grid.Column="2">
-        <Border Classes="section-surface" Padding="18">
+        <Border Classes="content-glass" Padding="18">
           <StackPanel Spacing="14">
             <TextBlock Text="模型配置" Classes="section-title" />
             <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto,9,Auto">

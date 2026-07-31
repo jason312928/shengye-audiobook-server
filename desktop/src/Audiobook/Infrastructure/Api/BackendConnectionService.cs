@@ -179,10 +179,18 @@ public sealed class BackendConnectionService : IBackendConnectionService, IAsync
         Changed?.Invoke(this, Current);
     }
 
-    private static bool IsHealthy(HealthSnapshot health) =>
-        string.Equals(health.Status, "ok", StringComparison.OrdinalIgnoreCase) &&
-        health.Components.Values.All(component =>
-            string.Equals(component.Status, "ok", StringComparison.OrdinalIgnoreCase));
+    private static bool IsHealthy(HealthSnapshot health)
+    {
+        if (string.Equals(health.Status, "ok", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return string.Equals(health.Status, "degraded", StringComparison.OrdinalIgnoreCase) &&
+               health.Components
+                   .Where(component => !string.Equals(component.Key, "inference", StringComparison.OrdinalIgnoreCase))
+                   .All(component => string.Equals(component.Value.Status, "ok", StringComparison.OrdinalIgnoreCase));
+    }
 
     private static string ErrorMessage(ApiError? error) => error switch
     {

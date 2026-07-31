@@ -3,10 +3,11 @@
     x:DataType="vm:WorkspacePageViewModel"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:glass="using:LiquidGlassAvaloniaUI"
     xmlns:text="using:Audiobook.Application.Localization"
     xmlns:vm="using:Audiobook.Desktop.ViewModels">
   <Grid Margin="24">
-    <Border Width="440" MaxWidth="440" Padding="36,32" CornerRadius="8" Classes="section-card"
+    <Border Width="440" MaxWidth="440" Padding="36,32" Classes="content-glass"
             HorizontalAlignment="Center" VerticalAlignment="Center">
       <StackPanel HorizontalAlignment="Center" Spacing="12">
         <Border Width="58" Height="58" CornerRadius="8" Background="{DynamicResource AppAccentSoftBrush}">

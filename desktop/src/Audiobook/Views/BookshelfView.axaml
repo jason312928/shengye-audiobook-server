@@ -2,6 +2,8 @@
     x:DataType="vm:BookshelfViewModel"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:glass="using:LiquidGlassAvaloniaUI"
+    xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
     xmlns:vm="using:Audiobook.Desktop.ViewModels">
   <Grid Margin="28,24" RowDefinitions="Auto,18,Auto,*">
     <Grid ColumnDefinitions="*,Auto,8,Auto">
@@ -10,17 +12,17 @@
         <TextBlock Text="整理原稿、章节和生成入口" Classes="muted" />
       </StackPanel>
       <Button Grid.Column="1" Classes="Outlined" Command="{Binding RefreshCommand}" ToolTip.Tip="刷新书架">
-        <TextBlock Text="刷新" />
+        <StackPanel Orientation="Horizontal" Spacing="7"><materialIcons:MaterialIcon Kind="Refresh" Width="16" Height="16"/><TextBlock Text="刷新" /></StackPanel>
       </Button>
       <Button Grid.Column="3" Classes="Accent" Command="{Binding ImportBookCommand}">
-        <StackPanel Orientation="Horizontal" Spacing="7"><TextBlock Text="＋"/><TextBlock Text="导入书籍"/></StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="7"><materialIcons:MaterialIcon Kind="BookPlusOutline" Width="17" Height="17"/><TextBlock Text="导入书籍"/></StackPanel>
       </Button>
     </Grid>
 
     <Border Grid.Row="2" Classes="error-bar"
             IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
       <Grid ColumnDefinitions="Auto,10,*">
-        <TextBlock Text="!" FontWeight="Bold" Foreground="{DynamicResource AppDangerBrush}" />
+        <materialIcons:MaterialIcon Kind="AlertCircleOutline" Width="18" Height="18" Foreground="{DynamicResource AppDangerBrush}" />
         <TextBlock Grid.Column="2" Text="{Binding ErrorMessage}" TextWrapping="Wrap" />
       </Grid>
     </Border>
@@ -32,7 +34,7 @@
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:BookshelfRow">
-            <Border Classes="item-card" Margin="0,0,12,12" Padding="16" MinHeight="176">
+            <Border Classes="content-glass item-glass" Margin="0,0,12,12" Padding="16" MinHeight="176">
               <Grid RowDefinitions="Auto,*,Auto">
                 <Grid ColumnDefinitions="40,12,*">
                   <Border Classes="icon-tile">
@@ -52,7 +54,7 @@
                 </StackPanel>
                 <Grid Grid.Row="2" ColumnDefinitions="*,8,Auto">
                   <Button Command="{Binding OpenCommand}" Classes="Accent"><TextBlock Text="打开" /></Button>
-                  <Button Grid.Column="2" Command="{Binding DeleteCommand}" Classes="Flat" ToolTip.Tip="删除书籍">
+                  <Button Grid.Column="2" Command="{Binding DeleteCommand}" Classes="Flat Danger" ToolTip.Tip="删除书籍">
                     <TextBlock Text="{Binding DeleteLabel}" />
                   </Button>
                 </Grid>

@@ -57,6 +57,7 @@ public interface IAudiobookApiClient
     Task<ApiResult<ModelProfile>> UpdateModelProfileAsync(string id, ModelProfileInput profile, CancellationToken cancellationToken = default);
     Task<ApiResult<bool>> DeleteModelProfileAsync(string id, CancellationToken cancellationToken = default);
     Task<ApiResult<bool>> ApplyModelProfileAsync(string id, CancellationToken cancellationToken = default);
+    Task<ApiResult<bool>> DownloadResourceAsync(string path, Stream destination, CancellationToken cancellationToken = default);
     Uri GetResourceUri(string path);
 }
 

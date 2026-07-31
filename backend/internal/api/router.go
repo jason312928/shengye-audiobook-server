@@ -21,10 +21,11 @@ import (
 // goroutines inside the same binary, so they share memory with the
 // HTTP layer instead of speaking HTTP to it.
 type API struct {
-	DB    *database.DB
-	App   *controller.Controller
-	Queue *database.Queue
-	Obs   *observability.Provider
+	DB             *database.DB
+	App            *controller.Controller
+	Queue          *database.Queue
+	Obs            *observability.Provider
+	ServiceVersion string
 
 	// workersMu guards the in-process worker readiness bits the
 	// /api/health endpoint reports. It is written exactly once at
@@ -53,11 +54,12 @@ type API struct {
 // does not construct queue/controller instances of its own, so HTTP and
 // background workers always operate through the same application objects.
 type Dependencies struct {
-	DB         *database.DB
-	Controller *controller.Controller
-	Queue      *database.Queue
-	Observe    *observability.Provider
-	Inference  *inference.Manager
+	DB             *database.DB
+	Controller     *controller.Controller
+	Queue          *database.Queue
+	Observe        *observability.Provider
+	Inference      *inference.Manager
+	ServiceVersion string
 }
 
 // New constructs the gin engine with the public route group wired to
@@ -75,6 +77,7 @@ func New(deps Dependencies) (*gin.Engine, *API) {
 	a := &API{
 		DB: deps.DB, App: deps.Controller, Queue: deps.Queue,
 		Obs: deps.Observe, Inference: deps.Inference,
+		ServiceVersion: deps.ServiceVersion,
 	}
 	a.registerPublic(r)
 	a.static(r)

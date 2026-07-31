@@ -1,12 +1,57 @@
 <UserControl x:Class="Audiobook.Desktop.Views.CreateJobView" x:DataType="vm:CreateJobViewModel"
-    xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Audiobook.Desktop.ViewModels">
+    xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:glass="using:LiquidGlassAvaloniaUI" xmlns:vm="using:Audiobook.Desktop.ViewModels">
   <ScrollViewer><Grid Margin="24" RowDefinitions="Auto,14,Auto,14,Auto,14,Auto">
     <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="创建有声书任务" Classes="page-title"/><TextBlock Text="{Binding ChapterCount, StringFormat='将生成 {0} 个章节'}" Classes="subtle"/></StackPanel><Button Grid.Column="1" Classes="Accent" Command="{Binding SubmitCommand}"><TextBlock Text="开始生成"/></Button></Grid>
     <Border Grid.Row="2" Classes="error-bar" IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="无法创建任务" FontWeight="DemiBold"/><TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"/></StackPanel></Border>
     <Grid Grid.Row="4" ColumnDefinitions="*,14,*">
-      <Border Classes="section-surface" Padding="18"><StackPanel Spacing="14"><TextBlock Text="书籍与声音" Classes="section-title"/><Grid ColumnDefinitions="110,*" RowDefinitions="Auto,10,Auto,10,Auto,10,Auto,10,Auto"><TextBlock Text="书名"/><TextBox Grid.Column="1" Text="{Binding Title}"/><TextBlock Grid.Row="2" Text="作者"/><TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Author}"/><TextBlock Grid.Row="4" Text="声音模式"/><StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Spacing="6"><Button Command="{Binding UsePresetCommand}" Classes="Outlined"><TextBlock Text="预设"/></Button><Button Command="{Binding UseCloneCommand}" Classes="Outlined"><TextBlock Text="克隆"/></Button><Button Command="{Binding UseDesignCommand}" Classes="Outlined"><TextBlock Text="设计"/></Button></StackPanel><TextBlock Grid.Row="6" Text="声音"/><ComboBox Grid.Row="6" Grid.Column="1" ItemsSource="{Binding Voices}" SelectedItem="{Binding SelectedVoice}"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:VoiceChoice"><StackPanel><TextBlock Text="{Binding Name}"/><TextBlock Text="{Binding Detail}" Classes="subtle"/></StackPanel></DataTemplate></ComboBox.ItemTemplate></ComboBox><TextBlock Grid.Row="8" Text="声音描述" IsVisible="{Binding IsDesign}"/><TextBox Grid.Row="8" Grid.Column="1" Text="{Binding VoiceDesign}" IsVisible="{Binding IsDesign}" AcceptsReturn="True" MinHeight="72"/></Grid></StackPanel></Border>
-      <Border Grid.Column="2" Classes="section-surface" Padding="18"><StackPanel Spacing="14"><TextBlock Text="输出设置" Classes="section-title"/><Grid ColumnDefinitions="110,*" RowDefinitions="Auto,10,Auto,10,Auto,10,Auto"><TextBlock Text="语言"/><ComboBox Grid.Column="1" ItemsSource="{Binding Languages}" SelectedItem="{Binding Language}"/><TextBlock Grid.Row="2" Text="质量"/><ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}"/><TextBlock Grid.Row="4" Text="码率"/><ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding Bitrates}" SelectedItem="{Binding Bitrate}"/><TextBlock Grid.Row="6" Text="格式"/><StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal" Spacing="14"><CheckBox Content="M4A" IsChecked="{Binding OutputM4A}"/><CheckBox Content="M4B" IsChecked="{Binding OutputM4B}"/></StackPanel></Grid><TextBlock Text="{Binding CharacterCount, StringFormat='约 {0:N0} 字'}" Classes="subtle"/></StackPanel></Border>
+      <Border Classes="content-glass" Padding="18">
+        <StackPanel Spacing="14">
+          <TextBlock Text="书籍与声音" Classes="section-title" />
+          <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,10,Auto,10,Auto,10,Auto,10,Auto">
+            <TextBlock Text="书名" Classes="form-label" />
+            <TextBox Grid.Column="1" Text="{Binding Title}" />
+            <TextBlock Grid.Row="2" Text="作者" Classes="form-label" />
+            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Author}" />
+            <TextBlock Grid.Row="4" Text="声音模式" Classes="form-label" />
+            <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Spacing="6">
+              <Button Command="{Binding UsePresetCommand}" Classes="Outlined mode-button"><TextBlock Text="预设" /></Button>
+              <Button Command="{Binding UseCloneCommand}" Classes="Outlined mode-button"><TextBlock Text="克隆" /></Button>
+              <Button Command="{Binding UseDesignCommand}" Classes="Outlined mode-button"><TextBlock Text="设计" /></Button>
+            </StackPanel>
+            <TextBlock Grid.Row="6" Text="声音" Classes="form-label" />
+            <ComboBox Grid.Row="6" Grid.Column="1" ItemsSource="{Binding Voices}" SelectedItem="{Binding SelectedVoice}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:VoiceChoice">
+                  <StackPanel><TextBlock Text="{Binding Name}" /><TextBlock Text="{Binding Detail}" Classes="subtle" /></StackPanel>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Grid.Row="8" Text="声音描述" Classes="form-label" IsVisible="{Binding IsDesign}" />
+            <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding VoiceDesign}" IsVisible="{Binding IsDesign}" AcceptsReturn="True" MinHeight="72" VerticalContentAlignment="Top" />
+          </Grid>
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="2" Classes="content-glass" Padding="18">
+        <StackPanel Spacing="14">
+          <TextBlock Text="输出设置" Classes="section-title" />
+          <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,10,Auto,10,Auto,10,Auto">
+            <TextBlock Text="语言" Classes="form-label" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Languages}" SelectedItem="{Binding Language}" />
+            <TextBlock Grid.Row="2" Text="质量" Classes="form-label" />
+            <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}" />
+            <TextBlock Grid.Row="4" Text="码率" Classes="form-label" />
+            <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding Bitrates}" SelectedItem="{Binding Bitrate}" />
+            <TextBlock Grid.Row="6" Text="格式" Classes="form-label" />
+            <StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
+              <CheckBox Content="M4A" IsChecked="{Binding OutputM4A}" />
+              <CheckBox Content="M4B" IsChecked="{Binding OutputM4B}" />
+            </StackPanel>
+          </Grid>
+          <TextBlock Text="{Binding CharacterCount, StringFormat='约 {0:N0} 字'}" Classes="subtle" />
+        </StackPanel>
+      </Border>
     </Grid>
-    <Border Grid.Row="6" Classes="section-surface" Padding="18"><StackPanel Spacing="12"><Button HorizontalAlignment="Left" Classes="Flat" Command="{Binding ToggleAdvancedCommand}"><TextBlock Text="高级分段参数"/></Button><Grid IsVisible="{Binding ShowAdvanced}" ColumnDefinitions="*,14,*" RowDefinitions="Auto,10,Auto,10,Auto"><StackPanel><TextBlock Text="目标片段字数" Classes="subtle"/><NumericUpDown Value="{Binding SegmentTargetChars}" Minimum="50" Maximum="2000"/></StackPanel><StackPanel Grid.Column="2"><TextBlock Text="最大片段字数" Classes="subtle"/><NumericUpDown Value="{Binding SegmentMaxChars}" Minimum="50" Maximum="3000"/></StackPanel><StackPanel Grid.Row="2"><TextBlock Text="句间停顿 (ms)" Classes="subtle"/><NumericUpDown Value="{Binding PauseSentenceMs}"/></StackPanel><StackPanel Grid.Row="2" Grid.Column="2"><TextBlock Text="段间停顿 (ms)" Classes="subtle"/><NumericUpDown Value="{Binding PauseParagraphMs}"/></StackPanel><StackPanel Grid.Row="4"><TextBlock Text="章节停顿 (ms)" Classes="subtle"/><NumericUpDown Value="{Binding PauseChapterMs}"/></StackPanel><StackPanel Grid.Row="4" Grid.Column="2"><TextBlock Text="随机种子" Classes="subtle"/><NumericUpDown Value="{Binding Seed}"/></StackPanel></Grid></StackPanel></Border>
+    <Border Grid.Row="6" Classes="content-glass" Padding="18"><StackPanel Spacing="12"><Button HorizontalAlignment="Left" Classes="Flat" Command="{Binding ToggleAdvancedCommand}"><TextBlock Text="高级分段参数"/></Button><Grid IsVisible="{Binding ShowAdvanced}" ColumnDefinitions="*,14,*" RowDefinitions="Auto,10,Auto,10,Auto"><StackPanel><TextBlock Text="目标片段字数" Classes="subtle"/><NumericUpDown Value="{Binding SegmentTargetChars}" Minimum="50" Maximum="2000"/></StackPanel><StackPanel Grid.Column="2"><TextBlock Text="最大片段字数" Classes="subtle"/><NumericUpDown Value="{Binding SegmentMaxChars}" Minimum="50" Maximum="3000"/></StackPanel><StackPanel Grid.Row="2"><TextBlock Text="句间停顿 (ms)" Classes="subtle"/><NumericUpDown Value="{Binding PauseSentenceMs}"/></StackPanel><StackPanel Grid.Row="2" Grid.Column="2"><TextBlock Text="段间停顿 (ms)" Classes="subtle"/><NumericUpDown Value="{Binding PauseParagraphMs}"/></StackPanel><StackPanel Grid.Row="4"><TextBlock Text="章节停顿 (ms)" Classes="subtle"/><NumericUpDown Value="{Binding PauseChapterMs}"/></StackPanel><StackPanel Grid.Row="4" Grid.Column="2"><TextBlock Text="随机种子" Classes="subtle"/><NumericUpDown Value="{Binding Seed}"/></StackPanel></Grid></StackPanel></Border>
   </Grid></ScrollViewer>
 </UserControl>

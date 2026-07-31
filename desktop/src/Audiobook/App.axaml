@@ -2,45 +2,35 @@
     x:Class="Audiobook.Desktop.App"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    RequestedThemeVariant="Default">
+    xmlns:media="using:Avalonia.Media"
+    xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+    RequestedThemeVariant="Light">
   <Application.Resources>
-    <ResourceDictionary>
-      <ResourceDictionary.ThemeDictionaries>
-        <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="AppBackgroundBrush" Color="#F5F6F8" />
-          <SolidColorBrush x:Key="AppSurfaceBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="AppSurfaceAltBrush" Color="#EEF1F4" />
-          <SolidColorBrush x:Key="AppBorderBrush" Color="#D9DEE5" />
-          <SolidColorBrush x:Key="AppTextBrush" Color="#20242A" />
-          <SolidColorBrush x:Key="AppMutedTextBrush" Color="#68717D" />
-          <SolidColorBrush x:Key="AppAccentBrush" Color="#0F766E" />
-          <SolidColorBrush x:Key="AppAccentSoftBrush" Color="#DDF3F0" />
-          <SolidColorBrush x:Key="AppDangerBrush" Color="#B42318" />
-          <SolidColorBrush x:Key="AppDangerSoftBrush" Color="#FEE4E2" />
-          <SolidColorBrush x:Key="AppSuccessBrush" Color="#15803D" />
-          <SolidColorBrush x:Key="AppWarningBrush" Color="#A15C00" />
-          <SolidColorBrush x:Key="AppWarningSoftBrush" Color="#FFF1D6" />
-        </ResourceDictionary>
-        <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="AppBackgroundBrush" Color="#141619" />
-          <SolidColorBrush x:Key="AppSurfaceBrush" Color="#1C1F23" />
-          <SolidColorBrush x:Key="AppSurfaceAltBrush" Color="#25292E" />
-          <SolidColorBrush x:Key="AppBorderBrush" Color="#363C44" />
-          <SolidColorBrush x:Key="AppTextBrush" Color="#F0F2F4" />
-          <SolidColorBrush x:Key="AppMutedTextBrush" Color="#A4ADB8" />
-          <SolidColorBrush x:Key="AppAccentBrush" Color="#5EE0D1" />
-          <SolidColorBrush x:Key="AppAccentSoftBrush" Color="#173D3A" />
-          <SolidColorBrush x:Key="AppDangerBrush" Color="#FDA29B" />
-          <SolidColorBrush x:Key="AppDangerSoftBrush" Color="#4A2523" />
-          <SolidColorBrush x:Key="AppSuccessBrush" Color="#6EDB8F" />
-          <SolidColorBrush x:Key="AppWarningBrush" Color="#F4BE64" />
-          <SolidColorBrush x:Key="AppWarningSoftBrush" Color="#493719" />
-        </ResourceDictionary>
-      </ResourceDictionary.ThemeDictionaries>
-    </ResourceDictionary>
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="AppSurfaceBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="AppSurfaceAltBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="AppContentSurfaceBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="AppBorderBrush" Color="#18000000" />
+    <SolidColorBrush x:Key="AppTextBrush" Color="#FF1D1D1F" />
+    <SolidColorBrush x:Key="AppMutedTextBrush" Color="#FF6E6E73" />
+    <SolidColorBrush x:Key="AppAccentBrush" Color="#FF0A84FF" />
+    <SolidColorBrush x:Key="AppAccentSoftBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="AppDangerBrush" Color="#FFFF3B30" />
+    <SolidColorBrush x:Key="AppDangerSoftBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="AppSuccessBrush" Color="#FF34C759" />
+    <SolidColorBrush x:Key="AppWarningBrush" Color="#FFFF9F0A" />
+    <SolidColorBrush x:Key="AppWarningSoftBrush" Color="Transparent" />
+    <media:ExperimentalAcrylicMaterial x:Key="SidebarAcrylicMaterial"
+                                       BackgroundSource="Digger"
+                                       TintColor="#EAF4FA"
+                                       TintOpacity="0.62"
+                                       FallbackColor="#DCECF5"
+                                       MaterialOpacity="0.82" />
   </Application.Resources>
   <Application.Styles>
     <FluentTheme />
+    <materialIcons:MaterialIconStyles />
     <StyleInclude Source="avares://Audiobook/Styles/Workspace.axaml" />
+    <StyleInclude Source="avares://Audiobook/Styles/LiquidGlassButtons.axaml" />
   </Application.Styles>
 </Application>

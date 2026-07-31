@@ -34,9 +34,10 @@ func main() {
 		log.Fatal(err)
 	}
 
+	serviceVersion := versionOrDev()
 	obs, err := observability.Setup(observability.Config{
 		ServiceName:    "audiobook-api",
-		ServiceVersion: versionOrDev(),
+		ServiceVersion: serviceVersion,
 		Environment:    envOr("AUDIOBOOK_ENV", "dev"),
 		LogLevel:       envOr("AUDIOBOOK_LOG_LEVEL", "info"),
 		// Console is the useful local default: compact, readable and coloured.
@@ -266,7 +267,7 @@ func main() {
 	// were started; it surfaces that on /api/health.
 	router, apiLayer := api.New(api.Dependencies{
 		DB: db, Controller: app, Queue: q,
-		Observe: obs, Inference: inferenceMgr,
+		Observe: obs, Inference: inferenceMgr, ServiceVersion: serviceVersion,
 	})
 	apiLayer.SetWorkersReady(len(ttsWorkers), len(asrWorkers), len(assemblerWorkers))
 	apiLayer.SetWorkerDetail("tts", ttsDispatchDetail(cfg, onlineDispatcher, localDispatcher))

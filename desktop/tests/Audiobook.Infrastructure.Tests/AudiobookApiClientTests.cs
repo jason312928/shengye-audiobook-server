@@ -83,6 +83,57 @@ public sealed class AudiobookApiClientTests
         Assert.Equal(new Uri("https://gpu.example.test/api/health"), requestedUri);
     }
 
+    [Fact]
+    public async Task DownloadsResourceThroughConfiguredHttpClient()
+    {
+        Uri? requestedUri = null;
+        var handler = new CallbackHandler(request =>
+        {
+            requestedUri = request.RequestUri;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([1, 2, 3, 4]),
+            };
+        });
+        var context = new StubActiveServerContext
+        {
+            Current = new ServerProfile(
+                Guid.NewGuid(),
+                "GPU",
+                new Uri("https://gpu.example.test/"),
+                "credential"),
+        };
+        var client = new AudiobookApiClient(new HttpClient(handler), context);
+        await using var destination = new MemoryStream();
+
+        var result = await client.DownloadResourceAsync(
+            "/api/jobs/job-1/outputs/m4b",
+            destination,
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(new Uri("https://gpu.example.test/api/jobs/job-1/outputs/m4b"), requestedUri);
+        Assert.Equal([1, 2, 3, 4], destination.ToArray());
+    }
+
+    [Fact]
+    public async Task ReadsBackendVersionContract()
+    {
+        var client = CreateClient(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                "{\"server_version\":\"1.2.3\",\"api_version\":1,\"minimum_desktop_version\":\"0.1.0\",\"capabilities\":[\"bookshelf\"]}",
+                Encoding.UTF8,
+                "application/json"),
+        });
+
+        var result = await client.GetVersionAsync(CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("1.2.3", result.Value!.ServerVersionValue);
+        Assert.Contains("bookshelf", result.Value.Capabilities);
+    }
+
     private static AudiobookApiClient CreateClient(HttpResponseMessage response) =>
         new(
             new HttpClient(new StubHandler(response)),

@@ -157,6 +157,27 @@ public sealed class AudiobookApiClient(
     public Task<ApiResult<bool>> ApplyModelProfileAsync(string id, CancellationToken cancellationToken = default) =>
         SendCommandAsync(HttpMethod.Post, $"/api/models/{Escape(id)}/apply", null, cancellationToken);
 
+    public async Task<ApiResult<bool>> DownloadResourceAsync(
+        string path,
+        Stream destination,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(destination);
+
+        var response = await SendRawAsync(HttpMethod.Get, path, null, UploadTimeout, cancellationToken)
+            .ConfigureAwait(false);
+        if (response.Error is not null)
+        {
+            return ApiResult<bool>.Failure(response.Error);
+        }
+
+        using var message = response.Response!;
+        await using var source = await message.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await source.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+        return ApiResult<bool>.Success(true);
+    }
+
     public Uri GetResourceUri(string path)
     {
         var profile = activeServer.Current ?? throw new InvalidOperationException(UiText.NoServerSelected);

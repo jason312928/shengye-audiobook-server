@@ -3,98 +3,155 @@
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:Audiobook.Desktop.ViewModels"
-    xmlns:local="using:Audiobook.Desktop">
+    xmlns:glass="using:LiquidGlassAvaloniaUI"
+    xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+    xmlns:local="using:Audiobook.Desktop"
+    Background="Transparent">
   <UserControl.DataTemplates>
     <local:ViewLocator />
   </UserControl.DataTemplates>
 
-  <Grid ColumnDefinitions="224,*" Background="{DynamicResource AppBackgroundBrush}">
-    <Border Grid.Column="0" Classes="sidebar">
-      <Grid RowDefinitions="76,*,Auto">
-        <Grid Margin="18,0" ColumnDefinitions="40,12,*" VerticalAlignment="Center">
-          <Border Classes="brand-mark">
-            <TextBlock Text="A" FontSize="20" FontWeight="Bold"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-          </Border>
-          <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1">
-            <TextBlock Text="Audiobook" FontSize="17" FontWeight="DemiBold" />
-            <TextBlock Text="有声书工作台" Classes="subtle" />
-          </StackPanel>
-        </Grid>
+  <Grid ClipToBounds="True">
+    <!-- The area around the shell is genuinely transparent, revealing the user's desktop. -->
+    <Border Margin="0"
+            CornerRadius="24"
+            Background="#FFFFFFFF"
+            BorderBrush="#66FFFFFF"
+            BorderThickness="1">
+      <Grid ColumnDefinitions="250,*">
+        <!-- Sidebar: a clear navigation list, not another glass container. -->
+        <ExperimentalAcrylicBorder Material="{DynamicResource SidebarAcrylicMaterial}"
+                                   Margin="6"
+                                   CornerRadius="19">
+          <Grid RowDefinitions="54,52,*">
+            <StackPanel Orientation="Horizontal"
+                        Spacing="8"
+                        Margin="18,0,0,0"
+                        VerticalAlignment="Center">
+              <Button Classes="window-control close" Click="OnCloseWindowClick" ToolTip.Tip="关闭" />
+              <Button Classes="window-control minimize" Click="OnMinimizeWindowClick" ToolTip.Tip="最小化" />
+              <Button Classes="window-control maximize" Click="OnMaximizeWindowClick" ToolTip.Tip="最大化" />
+            </StackPanel>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-          <StackPanel Margin="12,12" Spacing="2">
-            <TextBlock Text="工作区" Classes="nav-caption" Margin="10,2,0,7" />
-            <ToggleButton Classes="nav-item" Command="{Binding ShowBookshelfCommand}" IsChecked="{Binding IsBookshelfActive}">
-              <Grid ColumnDefinitions="28,*"><TextBlock Text="书" Classes="nav-icon"/><TextBlock Grid.Column="1" Text="书架" /></Grid>
-            </ToggleButton>
-            <ToggleButton Classes="nav-item" Command="{Binding ShowCreateJobCommand}" IsChecked="{Binding IsCreateJobActive}">
-              <Grid ColumnDefinitions="28,*"><TextBlock Text="＋" Classes="nav-icon"/><TextBlock Grid.Column="1" Text="新建任务" /></Grid>
-            </ToggleButton>
-            <ToggleButton Classes="nav-item" Command="{Binding ShowTasksCommand}" IsChecked="{Binding IsTasksActive}">
-              <Grid ColumnDefinitions="28,*"><TextBlock Text="列" Classes="nav-icon"/><TextBlock Grid.Column="1" Text="任务" /></Grid>
-            </ToggleButton>
+            <glass:LiquidGlassSurface Grid.Row="1"
+                                      Classes="search-glass"
+                                      Margin="16,5"
+                                      CornerRadius="16">
+              <Grid Margin="10,0" ColumnDefinitions="20,6,*" VerticalAlignment="Center">
+                <materialIcons:MaterialIcon Kind="Magnify" Width="16" Height="16"
+                                            Foreground="#6E6E73" />
+                <TextBox Grid.Column="2"
+                         PlaceholderText="搜索"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="0"
+                         VerticalContentAlignment="Center" />
+              </Grid>
+            </glass:LiquidGlassSurface>
 
-            <TextBlock Text="资源" Classes="nav-caption" Margin="10,18,0,7" />
-            <ToggleButton Classes="nav-item" Command="{Binding ShowVoicesCommand}" IsChecked="{Binding IsVoicesActive}">
-              <Grid ColumnDefinitions="28,*"><TextBlock Text="声" Classes="nav-icon"/><TextBlock Grid.Column="1" Text="声音" /></Grid>
-            </ToggleButton>
-            <ToggleButton Classes="nav-item" Command="{Binding ShowModelsCommand}" IsChecked="{Binding IsModelsActive}">
-              <Grid ColumnDefinitions="28,*"><TextBlock Text="模" Classes="nav-icon"/><TextBlock Grid.Column="1" Text="模型" /></Grid>
-            </ToggleButton>
+            <ScrollViewer Grid.Row="2"
+                          Margin="10,10,10,14"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+              <StackPanel Spacing="3" HorizontalAlignment="Stretch">
+                <ToggleButton Classes="nav-item" Command="{Binding ShowBookshelfCommand}" IsChecked="{Binding IsBookshelfActive}">
+                  <Grid ColumnDefinitions="28,6,*">
+                    <Border Classes="nav-icon-tile blue"><materialIcons:MaterialIcon Kind="Bookshelf" Classes="nav-icon"/></Border>
+                    <TextBlock Grid.Column="2" Text="书架" />
+                  </Grid>
+                </ToggleButton>
+                <ToggleButton Classes="nav-item" Command="{Binding ShowVoicesCommand}" IsChecked="{Binding IsVoicesActive}">
+                  <Grid ColumnDefinitions="28,6,*">
+                    <Border Classes="nav-icon-tile pink"><materialIcons:MaterialIcon Kind="MicrophoneOutline" Classes="nav-icon"/></Border>
+                    <TextBlock Grid.Column="2" Text="声音" />
+                  </Grid>
+                </ToggleButton>
 
-            <TextBlock Text="系统" Classes="nav-caption" Margin="10,18,0,7" />
-            <ToggleButton Classes="nav-item" Command="{Binding ShowSettingsCommand}" IsChecked="{Binding IsSettingsActive}">
-              <Grid ColumnDefinitions="28,*"><TextBlock Text="设" Classes="nav-icon"/><TextBlock Grid.Column="1" Text="设置" /></Grid>
-            </ToggleButton>
-            <ToggleButton Classes="nav-item" Command="{Binding ShowConnectionsCommand}" IsChecked="{Binding IsConnectionsActive}">
-              <Grid ColumnDefinitions="28,*"><TextBlock Text="连" Classes="nav-icon"/><TextBlock Grid.Column="1" Text="连接" /></Grid>
-            </ToggleButton>
-          </StackPanel>
-        </ScrollViewer>
+                <Border Height="8" Background="Transparent" />
+                <ToggleButton Classes="nav-item" Command="{Binding ShowCreateJobCommand}" IsChecked="{Binding IsCreateJobActive}">
+                  <Grid ColumnDefinitions="28,6,*">
+                    <Border Classes="nav-icon-tile green"><materialIcons:MaterialIcon Kind="Plus" Classes="nav-icon"/></Border>
+                    <TextBlock Grid.Column="2" Text="新建任务" />
+                  </Grid>
+                </ToggleButton>
+                <ToggleButton Classes="nav-item" Command="{Binding ShowTasksCommand}" IsChecked="{Binding IsTasksActive}">
+                  <Grid ColumnDefinitions="28,6,*">
+                    <Border Classes="nav-icon-tile orange"><materialIcons:MaterialIcon Kind="FormatListBulleted" Classes="nav-icon"/></Border>
+                    <TextBlock Grid.Column="2" Text="任务" />
+                  </Grid>
+                </ToggleButton>
 
-        <Border Grid.Row="2" Classes="server-summary" Margin="12,0,12,14">
-          <Grid ColumnDefinitions="10,10,*" RowDefinitions="Auto,Auto">
-            <Border Width="8" Height="8" CornerRadius="4"
-                    Background="{DynamicResource AppAccentBrush}" VerticalAlignment="Center" />
-            <TextBlock Grid.Column="2" Text="{Binding ServerName}" FontWeight="DemiBold" TextTrimming="CharacterEllipsis" />
-            <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding ConnectionStatus}" Classes="subtle" Margin="0,2,0,0" />
+                <Border Height="8" Background="Transparent" />
+                <ToggleButton Classes="nav-item" Command="{Binding ShowModelsCommand}" IsChecked="{Binding IsModelsActive}">
+                  <Grid ColumnDefinitions="28,6,*">
+                    <Border Classes="nav-icon-tile purple"><materialIcons:MaterialIcon Kind="CubeOutline" Classes="nav-icon"/></Border>
+                    <TextBlock Grid.Column="2" Text="模型" />
+                  </Grid>
+                </ToggleButton>
+                <ToggleButton Classes="nav-item" Command="{Binding ShowConnectionsCommand}" IsChecked="{Binding IsConnectionsActive}">
+                  <Grid ColumnDefinitions="28,6,*">
+                    <Border Classes="nav-icon-tile cyan"><materialIcons:MaterialIcon Kind="Connection" Classes="nav-icon"/></Border>
+                    <TextBlock Grid.Column="2" Text="连接" />
+                  </Grid>
+                </ToggleButton>
+                <ToggleButton Classes="nav-item" Command="{Binding ShowSettingsCommand}" IsChecked="{Binding IsSettingsActive}">
+                  <Grid ColumnDefinitions="28,6,*">
+                    <Border Classes="nav-icon-tile gray"><materialIcons:MaterialIcon Kind="CogOutline" Classes="nav-icon"/></Border>
+                    <TextBlock Grid.Column="2" Text="设置" />
+                  </Grid>
+                </ToggleButton>
+              </StackPanel>
+            </ScrollViewer>
+          </Grid>
+        </ExperimentalAcrylicBorder>
+
+        <!-- Main pane: one uninterrupted full-height content surface. -->
+        <Border Grid.Column="1"
+                Background="Transparent"
+                CornerRadius="0,24,24,0">
+          <Grid RowDefinitions="64,1,*">
+            <Grid Margin="18,0,18,0"
+                  ColumnDefinitions="Auto,14,*,Auto,14,40"
+                  VerticalAlignment="Center">
+              <Button Classes="shell-icon"
+                      Command="{Binding GoBackCommand}"
+                      IsVisible="{Binding CanGoBack}"
+                      ToolTip.Tip="返回">
+                <materialIcons:MaterialIcon Kind="ChevronLeft" Width="18" Height="18" />
+              </Button>
+              <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="0">
+                <TextBlock Text="{Binding PageTitle}" FontSize="18" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding ServerName}" Classes="subtle" />
+              </StackPanel>
+              <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                <Border Width="7" Height="7" CornerRadius="4" Background="#34C759" />
+                <TextBlock Text="{Binding ConnectionStatus}" Classes="subtle" VerticalAlignment="Center" />
+              </StackPanel>
+              <Button Grid.Column="5"
+                      Classes="Flat toolbar-icon"
+                      Command="{Binding RefreshCurrentPageCommand}"
+                      ToolTip.Tip="刷新当前页面">
+                <materialIcons:MaterialIcon Kind="Refresh" Width="18" Height="18" />
+              </Button>
+            </Grid>
+            <Border Grid.Row="1" Background="#14000000" />
+            <ContentControl Grid.Row="2" Content="{Binding CurrentPage}" />
+
+            <Border Grid.Row="2"
+                    Classes="global-error"
+                    Margin="20"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Bottom"
+                    IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+              <Grid ColumnDefinitions="Auto,10,*">
+                <materialIcons:MaterialIcon Kind="AlertCircleOutline" Width="18" Height="18"
+                                            Foreground="{DynamicResource AppDangerBrush}" />
+                <TextBlock Grid.Column="2" Text="{Binding StatusMessage}" TextWrapping="Wrap" />
+              </Grid>
+            </Border>
           </Grid>
         </Border>
       </Grid>
     </Border>
-
-    <Grid Grid.Column="1" RowDefinitions="64,*,Auto">
-      <Border Classes="toolbar">
-        <Grid Margin="24,0" ColumnDefinitions="Auto,12,*,Auto,8,Auto" VerticalAlignment="Center">
-          <Button Classes="Flat shell-icon" Command="{Binding GoBackCommand}"
-                  IsVisible="{Binding CanGoBack}" ToolTip.Tip="返回">
-            <TextBlock Text="‹" FontSize="26" />
-          </Button>
-          <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1">
-            <TextBlock Text="{Binding PageTitle}" Classes="shell-title" />
-            <TextBlock Text="{Binding ServerName}" Classes="subtle" />
-          </StackPanel>
-          <Border Grid.Column="3" Classes="status-pill">
-            <StackPanel Orientation="Horizontal" Spacing="7">
-              <Border Width="7" Height="7" CornerRadius="4" Background="{DynamicResource AppAccentBrush}" />
-              <TextBlock Text="{Binding ConnectionStatus}" FontSize="12" />
-            </StackPanel>
-          </Border>
-          <Button Grid.Column="5" Classes="Flat shell-icon" Command="{Binding RefreshCurrentPageCommand}" ToolTip.Tip="刷新当前页面">
-            <TextBlock Text="↻" FontSize="20" />
-          </Button>
-        </Grid>
-      </Border>
-
-      <ContentControl Grid.Row="1" Content="{Binding CurrentPage}" />
-
-      <Border Grid.Row="2" Classes="global-error" IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-        <Grid Margin="24,10" ColumnDefinitions="Auto,10,*">
-          <TextBlock Text="!" FontWeight="Bold" Foreground="{DynamicResource AppDangerBrush}" />
-          <TextBlock Grid.Column="2" Text="{Binding StatusMessage}" TextWrapping="Wrap" />
-        </Grid>
-      </Border>
-    </Grid>
   </Grid>
 </UserControl>
